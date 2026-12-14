@@ -1,6 +1,6 @@
 # NAC UNCHAINED
 
-A set of add-ons ("features") for the **NAC Wave 4** head unit. Probably will be extended to Wave 2 and/or other variations.
+A set of add-ons ("features") for the **NAC Wave 4** head unit (HW19 and HW21). Probably will be extended to Wave 2 and/or other variations.
 
 The features are installed on the NAC's working file system and survive reboots. Each one installs and uninstalls on its own: any combination, in any order. Factory files are never replaced as a whole. A feature changes only its own line, block or a few bytes, and restores exactly those on removal.
 
