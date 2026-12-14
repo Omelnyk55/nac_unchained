@@ -1,7 +1,10 @@
 #!/bin/sh
 # ============================================================================
 # NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - wireless-cp-run.sh
-# (version 6, 11.12: no restart of mdnsd and the CarPlay service while an
+# (version 7, 14.12: our own firewall rules for wireless CarPlay while the
+# hotspot is up - without the root access of the bench the stock firewall
+# lets the iPhone's traffic through only on a cable;
+# version 6, 11.12: no restart of mdnsd and the CarPlay service while an
 # Android Auto phone of ours is in the hotspot - the Android Auto watcher's
 # file /tmp/nacu02-aa-phone; bench 11.12: two such restarts while a phone with
 # Android was starting Android Auto, and it stayed on a black screen;
@@ -36,7 +39,8 @@
 #     hotspot, nothing was restarted, the CarPlay service kept running from
 #     long before, and its first session died after 1.6 s (no answer to the
 #     time sync of the receiver, -6722);
-#  3. nothing else: the receiver of the CarPlay service does the rest.
+#  3. nothing else: the receiver of the CarPlay service does the rest
+#     (besides, from version 7, our firewall rules - see below).
 # When the hotspot goes down, the Wi-Fi file is removed.
 #
 # Version 2 - when a session does not come back by itself (bench 07.12,
@@ -117,6 +121,28 @@
 # and are made once it is gone if they are still due. The log says when it
 # comes and goes.
 #
+# Our firewall rules (version 7; journal 5.213-5.214). The stock firewall
+# (/var/oip/iptables, loaded at boot: INPUT and OUTPUT drop by default) lets
+# CarPlay through only on usb+ - the DynamicFirewall's Dipo.rules for an
+# iPhone on a cable: TCP and UDP, ports 1024-65535 both ways. On the hotspot
+# (unifi1) all of that is dropped. The bench never showed it: its root access
+# opens INPUT and OUTPUT every 10 s. So while the hotspot is up the watcher
+# keeps the same four rules for unifi1 (IPv4; appended - after the stock
+# rules, which still drop broken packets and SYN floods first):
+#     INPUT  -i unifi1 -p tcp|udp --sport 1024:65535 --dport 1024:65535 -j ACCEPT
+#     OUTPUT -o unifi1 -p tcp|udp --sport 1024:65535 --dport 1024:65535 -j ACCEPT
+# Bonjour (5353), the receiver (7000), the iPhone's control port and the
+# session's other ports are all in that range; DHCP (67, 68) and DNS (53)
+# are open in the stock rules already. Checked at every look while the hotspot is
+# up (iptables -C) and added again whenever they go missing; removed when the
+# hotspot goes down, when the watcher stops, by --clean, and at the first
+# look if the hotspot is down then (left by a watcher that did not stop
+# cleanly). Not removed when the watcher dies: systemd starts it again in 5 s,
+# and a session that runs keeps its way. Only unifi1, and only while it is our
+# hotspot (connman never takes unifi1: --nodevice; the NAC's Wi-Fi client is
+# unifi0). IPv6 stays closed, as on the bench: the sessions run on IPv4. The
+# stock firewall files are never touched.
+#
 # Settings (./config, read at start): CP_MDNSD_RESTART=1, CP_RESTART_MAX=2,
 # CP_RESTART_GAP=30, CP_STEP=5, CP_RECONNECT=1, CP_RECONNECT_WAIT=10,
 # CP_RECONNECT_MAX=3, CP_BT_GRACE=10, CP_FIRST_WAIT=60 (0: no restart for a
@@ -124,7 +150,7 @@
 # Auto watcher).
 # Log: /tmp/nacu02-wireless-cp.log (states and counts only; kept under 64 KB).
 #     sh wireless-cp-run.sh           run (the service does this)
-#     sh wireless-cp-run.sh --clean   remove the Wi-Fi file (stop / DISABLED)
+#     sh wireless-cp-run.sh --clean   remove the Wi-Fi file and our firewall rules (stop / DISABLED)
 # NACU_ROOT / NACU_TMP / NACU_CP_LOOPS / NACU_CP_NOSLEEP / NACU_CP_EACH /
 # NACU_CP_EACH_SUB: only for tests on a PC (with NACU_CP_NOSLEEP the time is the
 # looks times CP_STEP, plus the second within the pause between two looks, plus
@@ -170,8 +196,51 @@ NB_DEST=com.contiautomotive.Bluetooth.MgrService
 NB_OBJ=/com/contiautomotive/Bluetooth/BtObject
 NB_IF=com.contiautomotive.Bluetooth.Manager
 
+# ---- our firewall rules for wireless CarPlay on the hotspot (version 7) ----
+CFW_SAID=""; CFW_RE=0; CX_GONE=0; CR=""
+cfw_rule() {    # 1-4 -> CR: that rule, as the words for iptables after -C / -A / -D
+    case "$1" in
+    1) CR="INPUT -i unifi1 -p tcp --sport 1024:65535 --dport 1024:65535 -j ACCEPT" ;;
+    2) CR="INPUT -i unifi1 -p udp --sport 1024:65535 --dport 1024:65535 -j ACCEPT" ;;
+    3) CR="OUTPUT -o unifi1 -p tcp --sport 1024:65535 --dport 1024:65535 -j ACCEPT" ;;
+    4) CR="OUTPUT -o unifi1 -p udp --sport 1024:65535 --dport 1024:65535 -j ACCEPT" ;;
+    esac
+}
+cfw_on() {      # add whichever of the four is missing (appended: after the stock rules)
+    co_new=0; co_bad=0
+    for co_c in 1 2 3 4; do
+        cfw_rule $co_c
+        # shellcheck disable=SC2086
+        iptables -w -C $CR 2>/dev/null && continue
+        # shellcheck disable=SC2086
+        if iptables -w -A $CR 2>/dev/null; then co_new=$((co_new + 1)); else co_bad=1; fi
+    done
+    if [ "$co_bad" = 1 ]; then
+        [ "$CFW_SAID" = bad ] || log "!! firewall: a rule of ours for wireless CarPlay on the hotspot could not be added (iptables) - without root access the iPhone may not reach the NAC"
+        CFW_SAID=bad
+    elif [ "$CFW_SAID" != ok ]; then
+        CFW_SAID=ok
+        log "firewall: our four rules for wireless CarPlay on the hotspot are in place (unifi1, TCP and UDP, ports 1024-65535 both ways; kept as long as the hotspot runs, added again whenever they go missing)"
+    elif [ "$co_new" != 0 ]; then
+        CFW_RE=$((CFW_RE + 1))
+    fi
+}
+cfw_off() {     # remove ours, every copy (at most 5 of each); CX_GONE: how many went
+    CX_GONE=0
+    for cx_c in 1 2 3 4; do
+        cfw_rule $cx_c; cx_n=0
+        # shellcheck disable=SC2086
+        while [ "$cx_n" -lt 5 ] && iptables -w -C $CR 2>/dev/null; do
+            # shellcheck disable=SC2086
+            iptables -w -D $CR 2>/dev/null && CX_GONE=$((CX_GONE + 1))
+            cx_n=$((cx_n + 1))
+        done
+    done
+}
+
 if [ "$1" = "--clean" ]; then
     rm -f "$WIFI" "$T/nacu02-cpw.ap" "$T/nacu02-cpw.np"
+    cfw_off
     exit 0
 fi
 
@@ -382,7 +451,7 @@ pause() {       # to the next look: CP_STEP seconds; while Bluetooth is off for 
 STOP=0
 trap 'STOP=1' TERM INT
 trap '' HUP
-log "started (version 6): mdnsd restart at the hotspot start and for its group $([ "$CP_MDNSD_RESTART" = 1 ] && echo "on, at most $CP_RESTART_MAX" || echo off); after a dropped session $([ "$CP_RECONNECT" = 1 ] && echo "on, after $CP_RECONNECT_WAIT s, at most $CP_RECONNECT_MAX in a row with no session after them, not within $CP_BT_GRACE s after the iPhone is back on Bluetooth" || echo off); for a first session $([ "$CP_FIRST_WAIT" != 0 ] && echo "after $CP_FIRST_WAIT s, once" || echo off); restarts at least $CP_RESTART_GAP s apart; a look every $CP_STEP s"
+log "started (version 7): mdnsd restart at the hotspot start and for its group $([ "$CP_MDNSD_RESTART" = 1 ] && echo "on, at most $CP_RESTART_MAX" || echo off); after a dropped session $([ "$CP_RECONNECT" = 1 ] && echo "on, after $CP_RECONNECT_WAIT s, at most $CP_RECONNECT_MAX in a row with no session after them, not within $CP_BT_GRACE s after the iPhone is back on Bluetooth" || echo off); for a first session $([ "$CP_FIRST_WAIT" != 0 ] && echo "after $CP_FIRST_WAIT s, once" || echo off); restarts at least $CP_RESTART_GAP s apart; a look every $CP_STEP s"
 log "Bluetooth: $([ "$BT_OFF" = 1 ] && echo "off while a wireless CarPlay session of ours runs, on again $BT_ON_DELAY s after its end (an iPhone on a cable changes nothing)" || echo "left alone (BT_OFF=0 in the config)")"
 up=0; n=0; bt=0
 if [ -e "$NBMARK" ]; then NB_MINE=1; nb_due "a watcher that did not stop cleanly had switched it off" 0; nb_tick; fi
@@ -397,6 +466,9 @@ while [ "$STOP" = 0 ]; do
             bt_at=0; said_grace=0; aa=0
             log "the hotspot is up"
         fi
+        # (version 7) our firewall rules for it - before the iPhone gets the hotspot settings and
+        # before mdnsd restarts; at every look, added again whenever they go missing
+        cfw_on
         if [ "$have" = 0 ]; then
             if wifi_read; then have=1
             elif [ "$said_fail" = 0 ]; then said_fail=1; log "!! the hotspot settings could not be read (neither the Wi-Fi service nor the running hostapd gave them) - asked again at every look"; fi
@@ -494,16 +566,21 @@ while [ "$STOP" = 0 ]; do
         fi
     elif [ "$up" = 1 ]; then
         up=0; have=0
-        rm -f "$WIFI"
-        log "the hotspot is down - the hotspot settings file removed"
+        rm -f "$WIFI"; cfw_off
+        log "the hotspot is down - the hotspot settings file removed, our firewall rules for it too$([ "$CFW_RE" = 0 ] || echo " (while it was up they had gone missing and were added again $CFW_RE time(s))")"
+        CFW_SAID=""; CFW_RE=0
         if [ "$NB_OURS" = 1 ]; then NB_OURS=0; nb_due "the hotspot is down, and with it the wireless CarPlay session" 0; nb_tick; fi
         NB_WAIT=0
+    elif [ "$n" = 1 ]; then
+        # (version 7) the hotspot is down as the watcher starts: rules of ours left by one that did not stop cleanly go
+        cfw_off
+        [ "$CX_GONE" = 0 ] || log "firewall: $CX_GONE rule(s) of ours left from before (a watcher that did not stop cleanly) - removed, no hotspot now"
     fi
     [ "$LOOPS" != 0 ] && [ "$n" -ge "$LOOPS" ] && break
     pause
 done
 if [ "$STOP" = 1 ]; then
-    rm -f "$WIFI"; log "stopped - the hotspot settings file removed"
+    rm -f "$WIFI"; cfw_off; log "stopped - the hotspot settings file removed, our firewall rules too"
     nb_on "the watcher stops" || log "!! the Bluetooth manager did not switch Bluetooth on as the watcher stops - the next start of the watcher tries again"
 fi
 exit 0

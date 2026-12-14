@@ -1,6 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - feature-apply.sh (version 3,
+# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - feature-apply.sh (version 4,
+# 14.12: --status shows the CarPlay watcher and its four firewall rules for the
+# hotspot; switching wireless CarPlay off takes them out too (the watcher's
+# --clean, version 7 of it); version 3,
 # 04.12: wireless CarPlay - CARPLAY=1 in the config: our two libraries for the
 # media service and the CarPlay service, their switch files in /tmp and the
 # CarPlay watcher; version 2, 22.11:
@@ -27,15 +30,18 @@
 #                /tmp/nacu02-cpw.conf and /tmp/nacu02-dipo.conf: their switch
 #                  files (made when missing; an existing one is kept)
 #                /etc/systemd/system/nacu-wireless-cp.service + its link: the
-#                  CarPlay watcher (wireless-cp-run.sh)
-#              with CARPLAY=0: nothing of ours near those two services
-#  - DISABLED: a file named DISABLED in this folder -> stops the watcher, takes
-#              our two firewall rules out, removes the unit, its link and our
-#              part (a folder only if this feature made it and it is empty).
+#                  CarPlay watcher (wireless-cp-run.sh), which also keeps our
+#                  four firewall rules for wireless CarPlay while the hotspot is up
+#              with CARPLAY=0: nothing of ours near those two services, and
+#                the CarPlay watcher's firewall rules out
+#  - DISABLED: a file named DISABLED in this folder -> stops the watchers, takes
+#              our firewall rules out (the two of Android Auto, the four of
+#              wireless CarPlay), removes the units, their links and our parts
+#              (a folder only if this feature made it and it is empty).
 # Independence: no stock or other feature's file is changed; only files with
 # our own names are added and removed; the shared drop-in is written only by
 # the framework, from the parts of all features. The stock firewall files are
-# not touched: the watcher adds its two rules itself while it runs.
+# not touched: the watchers add their rules themselves while they run.
 # The transport gets into the Android Auto service when that service starts:
 # a reboot.
 # Exit code: 0 when everything asked for is done, 1 otherwise (lines with !!).
@@ -124,7 +130,7 @@ cp_off() {     # cp_off <word for the messages>: nothing of ours near the media 
     if [ -e "$CPUNIT_DST" ] || [ -L "$CPUNIT_WANTS" ] || [ -e "$CPUNIT_WANTS" ]; then
         systemctl stop "$CPUNIT" 2>/dev/null
     fi
-    [ -f "$D/wireless-cp-run.sh" ] && sh "$D/wireless-cp-run.sh" --clean
+    [ -f "$D/wireless-cp-run.sh" ] && sh "$D/wireless-cp-run.sh" --clean    # the Wi-Fi file and our firewall rules for the hotspot
     rm -f "$CPW_SWITCH" "$DIPO_SWITCH"
     for f in "$CPUNIT_WANTS" "$CPUNIT_DST"; do
         [ -e "$f" ] || [ -L "$f" ] || continue
@@ -182,6 +188,14 @@ if [ "$1" = "--status" ]; then
             iptables -w -S "$c" 2>/dev/null | grep -q -e "--dport $PORT" -e "--sport $PORT" && n=$((n + 1))
         done
         say "  firewall: chains with our rule for port $PORT: $n of 2 (the watcher adds them while it runs)"
+        # (version 4) the CarPlay watcher and its four rules for the hotspot (iptables -S shows them with "-m tcp" / "-m udp")
+        k=0
+        for c in INPUT OUTPUT; do
+            m=$(iptables -w -S "$c" 2>/dev/null | grep -c -e "-[io] unifi1 .*--sport 1024:65535 --dport 1024:65535 -j ACCEPT")
+            k=$((k + ${m:-0}))
+        done
+        w=$(systemctl is-active "$CPUNIT" 2>/dev/null)
+        say "  CarPlay watcher ${w:-?}; firewall: our rules for wireless CarPlay on the hotspot: $k of 4 (it keeps them while the hotspot is up)"
         a=$(dbus-send --system --print-reply --reply-timeout=3000 --dest=com.contiautomotive.WIFI.MgrService /com/contiautomotive/WIFI/WIFIObject \
                 com.contiautomotive.WIFIManager.ApListSta 2>/dev/null | grep -c 'string "[0-9]*\.[0-9]*\.[0-9]*\.[0-9]*"')
         say "  the NAC's hotspot: ${a:-0} device(s) in it now (0 also when the hotspot is off)"

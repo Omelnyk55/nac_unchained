@@ -3,7 +3,8 @@
 # NAC UNCHAINED - 02 Wireless Android Auto - uninstaller (version 2, 22.11: a
 # framework without preload-sync.sh is put back for the undo; version 1, 21.11)
 # Run as root ON THE NAC:   sh 02_Wireless_AA_CarPlay/uninstall.sh [--no-reboot]
-# Stops the watcher (it takes its two firewall rules out) and removes only this
+# Stops the watchers (they take their firewall rules out: the two of Android
+# Auto, the four of wireless CarPlay) and removes only this
 # feature's own files: its part of the shared LD_PRELOAD list of the Android
 # Auto service (the framework writes the list again without it), its unit and
 # its link, its files in /tmp, /opt/nac-unchained/features/02-wireless-aa.

@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - check-clean.sh (version 5, 04.12:
+# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - check-clean.sh (version 6, 14.12:
+# also the four firewall rules of the CarPlay watcher for the hotspot; version 5, 04.12:
 # wireless CarPlay is part of the feature - its parts of the shared LD_PRELOAD lists of the
 # media and CarPlay services, its watcher unit; version 4, 26.11;
 # version 4: also the test library of cpw-try.sh in the CarPlay service;
@@ -158,6 +159,14 @@ for c in OUTPUT INPUT; do
 done
 if [ "$n" = 0 ]; then ok "no firewall rule of ours (port $PORT on unifi1)"
 else left "$n firewall chain(s) still have our rule for port $PORT on unifi1 - gone after the reboot"; fi
+# (version 6) the CarPlay watcher's four, for the hotspot (iptables -S shows them with "-m tcp" / "-m udp")
+n=0
+for c in INPUT OUTPUT; do
+    k=$(iptables -w -S "$c" 2>/dev/null | grep -c -e "-[io] unifi1 .*--sport 1024:65535 --dport 1024:65535 -j ACCEPT")
+    n=$((n + ${k:-0}))
+done
+if [ "$n" = 0 ]; then ok "no firewall rule of ours for wireless CarPlay (unifi1, ports 1024-65535)"
+else left "$n firewall rule(s) of ours for wireless CarPlay still there (unifi1, ports 1024-65535) - gone after the reboot"; fi
 s=$(systemctl show -p LoadState nacu-wireless-aa.service 2>/dev/null)
 case "$s" in
     *=loaded*) left "systemd still has nacu-wireless-aa.service loaded ($s) - gone after a reboot" ;;
