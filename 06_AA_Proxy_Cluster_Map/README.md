@@ -6,8 +6,6 @@ The phone's navigation on the instrument cluster. Installation and removal are d
 
 The phone's map in the cluster's full view, with the maneuver on the cluster's own navigation widget:
 
-<img src="images/full-map.webp" width="800" alt="Full view: the phone's map and the maneuver card">
-
 <img src="images/full-map-speed.webp" width="800" alt="Full view with the speed">
 
 The map in the other cluster views, in the window of the right dial:
