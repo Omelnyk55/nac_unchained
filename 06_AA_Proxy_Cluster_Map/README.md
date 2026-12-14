@@ -2,6 +2,21 @@
 
 The phone's navigation on the instrument cluster. Installation and removal are described in the [main README](../README.md).
 
+## On the cluster
+
+The phone's map in the cluster's full view, with the maneuver on the cluster's own navigation widget:
+
+<img src="images/full-map.webp" width="800" alt="Full view: the phone's map and the maneuver card">
+
+<img src="images/full-map-speed.webp" width="800" alt="Full view with the speed">
+
+The map in the other cluster views, in the window of the right dial:
+
+<p>
+  <img src="images/personal-view.webp" width="400" alt="Personal view: the map in the right dial">
+  <img src="images/driving-view.webp" width="400" alt="Driving view: the map in the right dial">
+</p>
+
 ## What it does
 
 - **Android Auto and CarPlay.** The map from the phone appears on the instrument cluster with both Android Auto and CarPlay.
