@@ -4,16 +4,19 @@ The phone's navigation on the instrument cluster. Installation and removal are d
 
 ## On the cluster
 
-The phone's map in the cluster's full view, with the maneuver on the cluster's own navigation widget:
+**Full view.** The phone's map across the cluster. The next maneuver, the lanes and the arrival time are on the cluster's own navigation widget on the right:
 
-<img src="images/full-map-speed.webp" width="800" alt="Full view with the speed">
+<img src="images/full-view.webp" width="100%" alt="Full view: the phone's map across the cluster, the maneuver on the right">
 
-The map in the other cluster views, in the window of the right dial:
+**Personal view.** The map in the window of the right dial, with the maneuver above it; the music on the left:
 
-<p>
-  <img src="images/personal-view.webp" width="400" alt="Personal view: the map in the right dial">
-  <img src="images/driving-view.webp" width="400" alt="Driving view: the map in the right dial">
-</p>
+<img src="images/personal-view.webp" width="100%" alt="Personal view: the map in the right dial, the music on the left">
+
+**Driving view.** The map in the right dial next to the driving assistance picture:
+
+<img src="images/driving-view.webp" width="100%" alt="Driving view: the map in the right dial next to the car">
+
+All three photos: Android Auto with Google Maps.
 
 ## What it does
 
