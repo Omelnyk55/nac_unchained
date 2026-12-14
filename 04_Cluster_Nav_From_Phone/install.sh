@@ -1,0 +1,103 @@
+#!/bin/sh
+# ============================================================================
+# NAC UNCHAINED - 04 Cluster navigation from the phone - installer (version 3,
+# 21.11: the frame tap goes into the Android Auto service through the shared
+# LD_PRELOAD list of the framework - it adds up with feature 02; an older 04
+# is taken over: its own drop-in is removed. Version 2, 20.11: stops with
+# "NOT INSTALLED COMPLETELY" if a part failed; map program v3.5)
+# Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
+#     sh 04_Cluster_Nav_From_Phone/install.sh [--reset] [--no-reboot]
+# What it does: the Android Auto map goes on the instrument cluster while
+# Android Auto is not on the main screen (radio, climate, the NAC menu ...).
+# Safe to run again (update / repair). Keeps your edited config
+# (/opt/nac-unchained/features/04-cluster-nav/config) unless --reset.
+# Independent of every other NAC UNCHAINED feature, in any combination and
+# order; with and without 03 (the program takes the Android Auto picture size
+# from the video: 1920 wide with 03, 1280 without).
+# Needs a reboot at the end (--no-reboot: do not ask, used by install-all.sh):
+# the frame tap gets into the Android Auto service only when that service
+# starts, and restarting it while Android Auto is on screen leaves the NAC
+# side panels without buttons (bench 18.11 / 19.11).
+# NACU_ROOT is only for tests on a PC (empty on the NAC).
+# ============================================================================
+R=${NACU_ROOT:-}
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+FEAT=$R/opt/nac-unchained/features/04-cluster-nav
+RESET=0; ASK=1
+for a in "$@"; do
+    case "$a" in
+        --reset) RESET=1 ;;
+        --no-reboot) ASK=0 ;;
+    esac
+done
+
+say() { echo "[NAC UNCHAINED/04] $*"; }
+die() { echo "[NAC UNCHAINED/04] ERROR: $*" >&2; exit 1; }
+
+[ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
+[ -f "$HERE/payload/feature-apply.sh" ] || die "payload/ not found next to install.sh"
+[ -f "$HERE/bin/nacu-clusternav" ] && [ -f "$HERE/bin/libnacu04aa.so" ] || die "bin/nacu-clusternav or bin/libnacu04aa.so missing"
+[ -f "$HERE/bin/libnacu04nomap.so" ] || die "bin/libnacu04nomap.so missing"
+[ -f "$ROOT/_framework/install-framework.sh" ] && [ -f "$ROOT/_framework/preload-sync.sh" ] ||
+    die "_framework/ (with preload-sync.sh) not found - copy the whole NAC_UNCHAINED folder"
+[ -f "$R/usr/bin/conn_AndroidAutoProjection.out" ] && [ -f "$R/etc/systemd/system/oip-pi-androidauto.service" ] ||
+    die "Android Auto service not found on this NAC"
+# 04 and 06 are alternatives for the cluster (user's decision 21.11): both draw on it,
+# so only one of them may be installed - the one exception to the independence rule
+for f6 in "$R"/opt/nac-unchained/features/06-*; do
+    [ -d "$f6" ] || continue
+    say "!! feature 06 (${f6##*/}) is installed: 04 and 06 both draw on the cluster, only one of them can be installed."
+    say "!! Uninstall 06 first if you want 04 instead - nothing was changed."
+    exit 1
+done
+
+sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
+
+mkdir -p "$FEAT" || die "cannot make $FEAT"
+for f in "$HERE"/payload/*; do
+    n=$(basename "$f")
+    if [ "$n" = config ] && [ -f "$FEAT/config" ] && [ "$RESET" = 0 ]; then
+        if grep -q '^CONFIG_VERSION=1' "$FEAT/config"; then
+            say "keeping your existing $FEAT/config (use --reset to overwrite)"; continue
+        fi
+        say "your $FEAT/config is from another version - replacing it"
+    fi
+    cp "$f" "$FEAT/$n" || die "cannot copy $n"
+    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts and units
+done
+for b in nacu-clusternav libnacu04aa.so libnacu04nomap.so; do
+    cp "$HERE/bin/$b" "$FEAT/$b.new" && mv -f "$FEAT/$b.new" "$FEAT/$b" || die "cannot copy $b"
+done
+# the Android Auto service (user conaap) must read the frame tap and the navigation
+# (user stdOVIPuser) its hook; the program runs from here
+chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/clusternav-run.sh" "$FEAT/nacu-clusternav" "$FEAT/libnacu04aa.so" "$FEAT/libnacu04nomap.so"
+rm -f "$FEAT/nacu04-frametap.conf"   # the template of the drop-in of versions 1-3 (feature-apply.sh removes that drop-in)
+rm -f "$FEAT/DISABLED"
+say "feature files copied to $FEAT"
+
+if [ -f "$R/run/systemd/system/oip-pi-androidauto.service.d/nacu04-hook.conf" ]; then
+    say "note: a test run of hookrun.sh is active - until the reboot (or hookrun.sh stop) its frame tap is used"
+fi
+
+sh "$FEAT/feature-apply.sh"; rc=$?
+systemctl daemon-reload
+sync
+sh "$FEAT/feature-apply.sh" --status
+
+if [ "$rc" != 0 ]; then
+    say "!! NOT INSTALLED COMPLETELY - see the lines with !! above."
+    say "!! Send this whole output. Undo the rest: sh 04_Cluster_Nav_From_Phone/uninstall.sh"
+    exit 1
+fi
+say "done. A REBOOT is needed: the frame tap gets into the Android Auto service when it starts,"
+say "and the hook (no \"Area not mapped\" over our map) into the navigation when it starts."
+say "after the reboot: connect Android Auto, open a navigation app, then switch the NAC to radio:"
+say "the map goes on the cluster. Log: /tmp/nacu-clusternav.log; settings: $FEAT/config"
+say "undo: sh 04_Cluster_Nav_From_Phone/uninstall.sh"
+[ "$ASK" = 1 ] || exit 0
+printf "[NAC UNCHAINED/04] Reboot the NAC now? [y/N] "
+read -r a
+# over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
+case "$a" in [yY]*) say "rebooting..."; sync; reboot ;; esac
+exit 0

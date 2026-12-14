@@ -1,0 +1,414 @@
+#!/bin/sh
+# ============================================================================
+# NAC UNCHAINED - 03 True fullscreen - feature-apply.sh (version 3.11)
+# Idempotent. Run by install.sh and at every boot by nac-unchained.service.
+#     sh feature-apply.sh            apply / undo according to ./config
+#     sh feature-apply.sh --status   only report, change nothing
+# Every part has a switch in ./config (1 = apply, 0 = undo); a file named
+# DISABLED next to this script undoes everything.
+#
+#  AA_CFG     /home/root/cfg (this feature's own file) - hidden Android Auto
+#             video config read by libAndroidAutoAppLogic, only with the line
+#             readFromFile=true: 1080p frame, phone draws 1920x720 in the middle.
+#  PATCH_AAP  /usr/bin/conn_AndroidAutoProjection.out, 2 instructions:
+#             CGraphic::onSetVideoParams has no 1080p case; its default case
+#             crops the frame as if it were 800x480. Patched: 1920 / 1088.
+#  PATCH_HMI  /usr/lib/ovip/AAuto/libAAutoHMILib.so.1.0.0, 1 instruction:
+#             the picture was placed at x = 320. Patched: x = 0.
+#  SIDEBARS   the NAC side panels hide while the Android Auto picture is on
+#             screen and let touches through to it: a marked block in their QML
+#             + nacu-projection-watch.service. An older version of our block is
+#             replaced by the current one (still only between our marks).
+#  CARPLAY_FULLSCREEN  CarPlay across the whole screen too (needs SIDEBARS):
+#             /usr/lib/ovip/Conn/libCarPlayAL.so.1.0.0, 3 instructions: the
+#             iPhone is told the screen is 1920 px wide (stock: 1200) and
+#             245 / 292 mm wide (stock: 153 / 183 mm, screen types 4 / 5), so
+#             the icons keep their size;
+#             /usr/share/ovip/CarPlayHMILib/libCarPlayHMILib.so.1.0.0, 4
+#             instructions: the picture at x = 0, 1920 px wide (stock: 1200 px
+#             at x = 40 inside the 1280 px middle area).
+#             The 4 places are patched all together or not at all (half of them
+#             would stretch or squeeze the picture). While they are, the file
+#             carplay-on next to this script tells the watcher to follow
+#             CarPlay too: the panels hide while the CarPlay picture is on screen,
+#             and over it (the NAC menu after three fingers) they draw a copy of
+#             the NAC background. The CarPlay service takes the screen size only
+#             when it starts: reboot.
+#
+# Independence rules (NAC UNCHAINED README): shared system files are changed
+# only at the smallest scale and undone only there - binaries byte by byte at
+# our own places, checked by a signature of the 32 bytes of code around them;
+# QML/ini by our own marked block or one exact line. A file is never replaced
+# or restored as a whole, so other features' changes in it survive.
+# The whole-file copies in /opt/nac-unchained/backup/03-fullscreen are for
+# emergencies only.
+# NACU_ROOT / NACU_TMP are only for tests on a PC (empty on the NAC).
+# ============================================================================
+R=${NACU_ROOT:-}
+T=${NACU_TMP:-/tmp}
+ID=03-fullscreen
+D=$R/opt/nac-unchained/features/$ID
+BKP=$R/opt/nac-unchained/backup/$ID
+CFG=$R/home/root/cfg
+FLAG=$T/nacu-projection
+MARK=$T/nacu03-aa              # version 3.3 leftover, only removed
+WLOG=$T/nacu-projection.log
+UI=$R/mnt/mmc_ovip/media/datastore/ui/HMIApplications
+SB=$UI/UIFramework/UIFwkApplications/HMIInternalApplication/qml/StatusBar
+SB_FILES="LWHDScreenUILogicZ5.qml RWHDScreenUILogicZ5.qml LWHDScreenUILogicZ5_DS.qml RWHDScreenUILogicZ5_DS.qml"
+SB_ANCHOR='^[[:space:]]*id:[[:space:]]*id[LR]WHDScreenUILogicZ5[[:space:]]*$'
+UNIT=nacu-projection-watch.service
+UNIT_DST=$R/etc/systemd/system/$UNIT
+UNIT_WANTS=$R/etc/systemd/system/basic.target.wants/$UNIT            # since 3.9: started seconds after power-on
+UNIT_WANTS_OLD=$R/etc/systemd/system/multi-user.target.wants/$UNIT   # versions up to 3.8, only removed
+B_MARK=">>> NACU $ID"
+E_MARK="<<< NACU $ID"
+
+# binary patches: size, start of the 32-byte signature window, its md5 in the
+# original and patched state, and "offset:new-bytes:original-bytes" per place
+AAP=$R/usr/bin/conn_AndroidAutoProjection.out
+AAP_SIZE=758708; AAP_WIN=454744
+AAP_ORIG=5126b4b61b1b648056fac2fc41100ca6; AAP_NEW=1a3094829c4efc9922b07f26d2e32f12
+AAP_SITES='454756:\104\236\146\342:\036\236\146\342 454760:\170\176\147\342:\062\176\147\342'
+HMIL=$R/usr/lib/ovip/AAuto/libAAutoHMILib.so.1.0.0
+HMIL_SIZE=518940; HMIL_WIN=235768
+HMIL_ORIG=c9c64ab962286ccf9018dc844462649f; HMIL_NEW=bfc3fa2de7b45a55cdd91fda98a12666
+HMIL_SITES='235780:\007\160\240\341:\002\160\207\340'
+# CarPlay: 3 places in libCarPlayAL, each with its own window, and 1 window
+# with 4 instructions in libCarPlayHMILib
+CPAL=$R/usr/lib/ovip/Conn/libCarPlayAL.so.1.0.0
+CPAL_SIZE=1374068
+CPAL_W1=332948; CPAL_O1=e5d27e65d0a46c7818562a546b17e64d; CPAL_N1=2a32daf590ccfd7f69af2ec2efeb1598
+CPAL_S1='332960:\170\016\240\343:\113\016\240\343'     # configureDipo: mov r0, #1920 (stock #1200)
+CPAL_W2=612516; CPAL_O2=510e6bb632343a0900f1d69e84cc83ea; CPAL_N2=bb7017ceed213a19e6699a0cd1c4b678
+CPAL_S2='612528:\111\217\240\343:\267\200\240\343'     # setScreenType, type 5: mov r8, #292 (stock #183 mm)
+CPAL_W3=615740; CPAL_O3=b7c69966079da3d73f749ebb693fa901; CPAL_N3=4af6eb24c9bf416b71d16a779143ea78
+CPAL_S3='615752:\365\200\240\343:\231\200\240\343'     # setScreenType, type 4: mov r8, #245 (stock #153 mm)
+CPHL=$R/usr/share/ovip/CarPlayHMILib/libCarPlayHMILib.so.1.0.0
+CPHL_SIZE=546588; CPHL_WIN=146200
+CPHL_ORIG=bd06652e40291c26467e8f513e542d6f; CPHL_NEW=ddd85faa476a756b5a311e76cac4fab2
+# HMIAdaptor::initialize: movne r6, #640 / add r1, r5, r6 / mov r0, r6, asr #1 / rsb r0, r0, #0
+# (stock: movne r6, #80 / rsb r1, r6, r5 / moveq r0, r6 / movne r0, #40) -> x = 0, 1920 px
+CPHL_SITES='146208:\240\157\240\023:\120\140\240\023 146212:\006\020\205\340:\005\020\146\340 146220:\306\000\240\341:\006\000\240\001 146224:\000\000\140\342:\050\000\240\023'
+CPMARK=$D/carplay-on           # "the CarPlay part is applied" - read by the watcher at its start
+
+# version 2 / early version 3 leftovers (undone line by line, always)
+AREAS=$R/usr/share/ovip/ScreenManager/ScreenAreas.ini
+V2_QML="$UI/AAuto/qml/AAutoHMILib/INTERNET_0033SkinLogic.qml $UI/CarPlay/qml/CarPlayHMILib/INTERNET_0008SkinLogic.qml $UI/CarPlay/qml/CarPlayHMILib/INTERNET_6003SkinLogic.qml"
+V2_L1='    // NACU-FULLSCREEN: whole screen width (stock Screen keeps 320 px on each side on WHD)'
+V3D_L1='    // NACU-FULLSCREEN (NAC UNCHAINED 03): this side panel is hidden while the'
+
+AA_CFG=1; PATCH_AAP=1; PATCH_HMI=1; SIDEBARS=1; CARPLAY_FULLSCREEN=1   # a config of 3.4 has no CarPlay line: on
+[ -r "$D/config" ] && . "$D/config"
+DIS=no
+if [ -e "$D/DISABLED" ]; then AA_CFG=0; PATCH_AAP=0; PATCH_HMI=0; SIDEBARS=0; CARPLAY_FULLSCREEN=0; DIS=yes; fi
+[ "$AA_CFG" = 1 ] || { PATCH_HMI=0; SIDEBARS=0; }
+WANT_HMI=$PATCH_HMI
+
+say() { echo "$ID: $*"; }
+fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }   # a requested part was not applied
+ROOT_RW=0; MMC_RW=0; MMC_BACK_RO=0; RELOAD=0; RESTART_W=0; FAILS=0
+root_rw() { [ "$ROOT_RW" = 1 ] || { mount -o remount,rw / 2>/dev/null; ROOT_RW=1; }; }
+mmc_is_ro() { awk '$2 == "/mnt/mmc_ovip" { n = split($4, o, ","); for (i = 1; i <= n; i++) if (o[i] == "ro") r = 1 } END { exit !r }' /proc/mounts 2>/dev/null; }
+mmc_rw() {   # remount rw; put it back to ro at the end only if it was ro before
+    [ "$MMC_RW" = 1 ] && return
+    mmc_is_ro && MMC_BACK_RO=1
+    mount -o remount,rw /mnt/mmc_ovip 2>/dev/null; MMC_RW=1
+}
+backup() {   # emergency copy of the file as first seen; non-zero = could not save it
+    b="$BKP/$(basename "$1")"
+    [ -f "$b" ] && return 0
+    root_rw; mkdir -p "$BKP" && cp -p "$1" "$b" && return 0
+    fail "cannot save a copy of $1 - left unchanged"; return 1
+}
+
+# ---- binary helpers ----------------------------------------------------------------
+win_md5() { dd if="$1" bs=1 skip="$2" count=32 2>/dev/null | md5sum | cut -d' ' -f1; }
+fsize()   { wc -c < "$1" 2>/dev/null | tr -d ' '; }
+bin_state() {   # FILE SIZE WIN ORIG NEW -> original | patched | other | missing
+    [ -f "$1" ] || { echo missing; return; }
+    [ "$(fsize "$1")" = "$2" ] || { echo other; return; }
+    w=$(win_md5 "$1" "$3")
+    if [ "$w" = "$4" ]; then echo original
+    elif [ "$w" = "$5" ]; then echo patched
+    else echo other; fi
+}
+bin_write() {   # FILE SITES new|old WIN EXPECTED-MD5: copy, write our bytes, check, swap in
+    t="$1.nacu03-tmp"
+    cp -p "$1" "$t" || { rm -f "$t"; say "   cannot make a temporary copy next to $1 (read-only or full?)"; return 1; }
+    for s in $2; do
+        o=${s%%:*}; rest=${s#*:}
+        if [ "$3" = new ]; then b=${rest%%:*}; else b=${rest#*:}; fi
+        # The NAC's BusyBox 1.21.1 dd knows only if/of/bs/count/skip/seek - no
+        # conv=notrunc, and of= with seek= cuts the file there. So no of=: dd
+        # writes to its stdout, which is the copy opened read-write (1<>, never
+        # truncated), after seeking to the offset.
+        printf "$b" | dd bs=1 seek="$o" 1<>"$t" 2>/dev/null
+    done
+    if [ "$(win_md5 "$t" "$4")" = "$5" ] && [ "$(fsize "$t")" = "$(fsize "$1")" ]; then
+        mv -f "$t" "$1" && return 0
+        rm -f "$t"; say "   cannot swap the patched copy in for $1"; return 1
+    fi
+    rm -f "$t"; say "   the new bytes did not land in the temporary copy of $1"; return 1
+}
+bin_apply() {   # WANT FILE SIZE WIN ORIG NEW SITES [WHAT]
+    st=$(bin_state "$2" "$3" "$4" "$5" "$6")
+    if [ "$1" = 1 ]; then
+        case "$st" in
+            patched) ;;
+            original)
+                free=$(df -k "$(dirname "$2")" 2>/dev/null | tail -n 1 | awk '{print $(NF-2)}')
+                if ! [ "${free:-0}" -gt 4096 ] 2>/dev/null; then fail "less than 4 MB free - $2 not patched"; return 1; fi
+                backup "$2" || return 1
+                root_rw
+                if bin_write "$2" "$7" new "$4" "$6"; then say "patched $2${8:+ ($8)} (reboot to apply)"
+                else fail "patching $2${8:+ ($8)} failed - file unchanged"; return 1; fi ;;
+            missing) fail "$2 not found"; return 1 ;;
+            *) fail "$2${8:+ ($8)}: the code at our place is not the known 44.07.33.32 original (other firmware, or another change there) - not patched"; return 1 ;;
+        esac
+    elif [ "$st" = patched ]; then
+        root_rw
+        if bin_write "$2" "$7" old "$4" "$5"; then say "restored the original code in $2${8:+ ($8)} (reboot to apply)"
+        else fail "restoring $2${8:+ ($8)} failed - left patched"; return 1; fi
+    fi
+}
+
+# ---- CarPlay: 4 places in 2 libraries, all of them or none ----------------------------
+cp_parts() {   # the state of every place: 3 in libCarPlayAL, 1 in libCarPlayHMILib
+    echo "$(bin_state "$CPAL" $CPAL_SIZE $CPAL_W1 $CPAL_O1 $CPAL_N1) $(bin_state "$CPAL" $CPAL_SIZE $CPAL_W2 $CPAL_O2 $CPAL_N2)" \
+         "$(bin_state "$CPAL" $CPAL_SIZE $CPAL_W3 $CPAL_O3 $CPAL_N3) $(bin_state "$CPHL" $CPHL_SIZE $CPHL_WIN $CPHL_ORIG $CPHL_NEW)"
+}
+cp_state() {   # patched | original | mixed (only some places patched) | other | missing
+    case " $(cp_parts) " in
+        *" missing "*) echo missing ;;
+        *" other "*) echo other ;;
+        " patched patched patched patched ") echo patched ;;
+        " original original original original ") echo original ;;
+        *) echo mixed ;;
+    esac
+}
+cp_undo() {   # the original code back at every one of our places that is patched
+    bin_apply 0 "$CPAL" $CPAL_SIZE $CPAL_W1 $CPAL_O1 $CPAL_N1 "$CPAL_S1" "width told to the iPhone"
+    bin_apply 0 "$CPAL" $CPAL_SIZE $CPAL_W2 $CPAL_O2 $CPAL_N2 "$CPAL_S2" "screen type 5 in mm"
+    bin_apply 0 "$CPAL" $CPAL_SIZE $CPAL_W3 $CPAL_O3 $CPAL_N3 "$CPAL_S3" "screen type 4 in mm"
+    bin_apply 0 "$CPHL" $CPHL_SIZE $CPHL_WIN $CPHL_ORIG $CPHL_NEW "$CPHL_SITES" "picture place and width"
+}
+cp_apply_all() {   # WANT: 1 = all 4 places patched, else none; non-zero = CarPlay left stock
+    [ "$1" = 1 ] || { cp_undo; return 0; }
+    case "$(cp_state)" in
+        patched) return 0 ;;
+        other|missing)
+            fail "CarPlay libraries ($(cp_parts)): not the known 44.07.33.32 original at our places (other firmware, or another change there) - CarPlay stays stock"
+            cp_undo; return 1 ;;
+    esac
+    # original, or mixed (an earlier run stopped half-way): patch what is still original
+    ca_f0=$FAILS
+    bin_apply 1 "$CPAL" $CPAL_SIZE $CPAL_W1 $CPAL_O1 $CPAL_N1 "$CPAL_S1" "width told to the iPhone: 1920 px" &&
+    bin_apply 1 "$CPAL" $CPAL_SIZE $CPAL_W2 $CPAL_O2 $CPAL_N2 "$CPAL_S2" "screen type 5: 292 mm" &&
+    bin_apply 1 "$CPAL" $CPAL_SIZE $CPAL_W3 $CPAL_O3 $CPAL_N3 "$CPAL_S3" "screen type 4: 245 mm" &&
+    bin_apply 1 "$CPHL" $CPHL_SIZE $CPHL_WIN $CPHL_ORIG $CPHL_NEW "$CPHL_SITES" "picture at x = 0, 1920 px"
+    [ "$(cp_state)" = patched ] && return 0
+    [ "$FAILS" = "$ca_f0" ] && fail "CarPlay: not all 4 places got patched"
+    say "   CarPlay stays stock: what got patched in this run is undone (all 4 places or none)"
+    cp_undo; return 1
+}
+
+# ---- marked text blocks --------------------------------------------------------------
+blk_has() { grep -qF "$B_MARK" "$1" 2>/dev/null; }
+blk_insert() {   # FILE ANCHOR-ERE BLOCK-FILE: our block right after the first anchor line
+    awk -v bf="$3" -v re="$2" '{ print } !done && $0 ~ re { while ((getline l < bf) > 0) print l; close(bf); done = 1 }' "$1" > "$T/nacu03-blk.new"
+    if grep -qF "$E_MARK" "$T/nacu03-blk.new"; then mmc_rw; cat "$T/nacu03-blk.new" > "$1"; rm -f "$T/nacu03-blk.new"; return 0; fi
+    rm -f "$T/nacu03-blk.new"; return 1
+}
+blk_remove() {   # FILE: drop the lines from our begin mark to our end mark
+    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { skip = 1 } !skip { print } skip && index($0, e) { skip = 0 }' "$1" > "$T/nacu03-blk.new"
+    if ! grep -qF "$B_MARK" "$T/nacu03-blk.new"; then mmc_rw; cat "$T/nacu03-blk.new" > "$1"; rm -f "$T/nacu03-blk.new"; return 0; fi
+    rm -f "$T/nacu03-blk.new"; return 1
+}
+blk_current() {   # FILE OUT: our block as it is in the file now (begin to end mark)
+    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { p = 1 } p { print } p && index($0, e) { p = 0 }' "$1" > "$2"
+}
+blk_expected() {   # FILE OUT: our current block for this panel file; non-zero = root id not found
+    rid=$(sed -n 's/^[[:space:]]*id:[[:space:]]*\(id[LR]WHDScreenUILogicZ5\)[[:space:]]*$/\1/p' "$1" | head -n 1)
+    [ -n "$rid" ] || return 1
+    sed "s/@ROOT@/$rid/g" "$D/sidebar-block.qml" > "$2"
+}
+blk_is_current() {   # FILE: our block is there and is the current version
+    blk_has "$1" || return 1
+    blk_expected "$1" "$T/nacu03-sb.exp" || { rm -f "$T/nacu03-sb.exp"; return 1; }
+    blk_current "$1" "$T/nacu03-sb.cur"
+    cmp -s "$T/nacu03-sb.cur" "$T/nacu03-sb.exp"; r=$?
+    rm -f "$T/nacu03-sb.cur" "$T/nacu03-sb.exp"
+    return $r
+}
+rewrite_if_changed() {   # FILE NEWFILE MOUNT(root|mmc) MESSAGE
+    if [ -s "$2" ] && ! cmp -s "$1" "$2"; then
+        if [ "$3" = mmc ]; then mmc_rw; else root_rw; fi
+        cat "$2" > "$1" && say "$4"
+    fi
+    rm -f "$2"
+}
+
+whd_full() { awk '/^\[/ {s = $0; sub(/\r$/, "", s)} s == "[WHD]" && /^FULLSCREEN=/ {l = $0; sub(/\r$/, "", l); print l; exit}' "$1" 2>/dev/null; }
+
+# ---- --status ------------------------------------------------------------------------
+if [ "$1" = "--status" ]; then
+    echo "$ID status (version 3.11):"
+    echo "  switches: AA_CFG=$AA_CFG PATCH_AAP=$PATCH_AAP PATCH_HMI=$PATCH_HMI SIDEBARS=$SIDEBARS CARPLAY_FULLSCREEN=$CARPLAY_FULLSCREEN (DISABLED: $DIS)"
+    if [ ! -f "$CFG" ]; then c=none; elif grep -q '^nacu=' "$CFG"; then c="ours"; else c="foreign (not from NAC UNCHAINED)"; fi
+    echo "  /home/root/cfg: $c"
+    echo "  conn_AndroidAutoProjection.out: $(bin_state "$AAP" $AAP_SIZE $AAP_WIN $AAP_ORIG $AAP_NEW)"
+    echo "  libAAutoHMILib.so.1.0.0: $(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)"
+    n=0; k=0
+    for f in $SB_FILES; do
+        blk_has "$SB/$f" && n=$((n + 1))
+        blk_is_current "$SB/$f" && k=$((k + 1))
+    done
+    echo "  side panels with our block: $n of 4 (current version: $k)"
+    echo "  CarPlay libraries, 4 places: $(cp_state) ($(cp_parts))"
+    echo "  the watcher follows CarPlay (carplay-on): $([ -f "$CPMARK" ] && echo yes || echo no)"
+    a=$(systemctl is-active "$UNIT" 2>/dev/null)
+    echo "  watcher: ${a:-unknown}, $FLAG = $(cat "$FLAG" 2>/dev/null || echo none)"
+    [ -f "$WLOG" ] && echo "  watcher log, last line: $(tail -n 1 "$WLOG")"
+    l=""; [ "$(whd_full "$AREAS")" = "FULLSCREEN=@Rect(0 0 1920 720)" ] && l="$l ScreenAreas.ini"
+    for f in $V2_QML; do grep -qF "$V2_L1" "$f" 2>/dev/null && l="$l ${f##*/}"; done
+    for f in $SB_FILES; do grep -qF "$V3D_L1" "$SB/$f" 2>/dev/null && l="$l $f(early-v3)"; done
+    echo "  older version leftovers:${l:- none}"
+    exit 0
+fi
+
+# ---- 0. leftovers of version 2 and of the first version 3 (line by line) ---------------
+if [ "$(whd_full "$AREAS")" = "FULLSCREEN=@Rect(0 0 1920 720)" ]; then
+    awk '/^\[/ {s = $0; sub(/\r$/, "", s)}
+         { l = $0; cr = ""; if (sub(/\r$/, "", l)) cr = "\r" }
+         s == "[WHD]" && l == "FULLSCREEN=@Rect(0 0 1920 720)" { print "FULLSCREEN=@Rect(320 0 1280 720)" cr; next }
+         { print }' "$AREAS" > "$T/nacu03-areas.new"
+    if [ "$(whd_full "$T/nacu03-areas.new")" = "FULLSCREEN=@Rect(320 0 1280 720)" ]; then
+        rewrite_if_changed "$AREAS" "$T/nacu03-areas.new" root "version 2 leftover: [WHD] FULLSCREEN back to 320 0 1280 720 in $AREAS"
+    else
+        rm -f "$T/nacu03-areas.new"
+    fi
+fi
+for f in $V2_QML; do
+    grep -qF "$V2_L1" "$f" 2>/dev/null || continue
+    awk -v a="$V2_L1" '{ L[NR] = $0 }
+        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+1] == "    x: 0" && L[i+2] == "    width: ScreenInfo.width") { i += 3; continue }; print L[i]; i++ } }' "$f" > "$T/nacu03-v2.new"
+    rewrite_if_changed "$f" "$T/nacu03-v2.new" mmc "version 2 leftover: removed our 3 lines from $f"
+done
+for n in $SB_FILES; do
+    f="$SB/$n"
+    grep -qF "$V3D_L1" "$f" 2>/dev/null || continue
+    awk -v a="$V3D_L1" '{ L[NR] = $0 }
+        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+6] == "    Timer {" && L[i+19] == "    }") { i += 20; continue }; print L[i]; i++ } }' "$f" > "$T/nacu03-v3d.new"
+    rewrite_if_changed "$f" "$T/nacu03-v3d.new" mmc "early version 3 leftover: removed the old block from $f"
+done
+
+# ---- 1. binary patches (first: the rest depends on them) -------------------------------
+bin_apply "$PATCH_AAP" "$AAP" $AAP_SIZE $AAP_WIN $AAP_ORIG $AAP_NEW "$AAP_SITES"
+bin_apply "$PATCH_HMI" "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW "$HMIL_SITES"
+
+# fail-safe: without the patched service the 1080p picture is cut to an 800x120
+# strip; without x = 0 the 1920 px picture would start at 320 (cut on the right)
+# -> in both cases Android Auto stays stock (no cfg, panels visible)
+if [ "$AA_CFG" = 1 ] && [ "$(bin_state "$AAP" $AAP_SIZE $AAP_WIN $AAP_ORIG $AAP_NEW)" != patched ]; then
+    fail "conn_AndroidAutoProjection.out is not patched - $CFG left out, Android Auto stays stock"
+    AA_CFG=0; SIDEBARS=0
+fi
+if [ "$WANT_HMI" = 1 ] && [ "$(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)" != patched ]; then
+    if [ "$AA_CFG" = 1 ]; then fail "libAAutoHMILib is not patched - $CFG left out, Android Auto stays stock"; fi
+    AA_CFG=0; SIDEBARS=0
+fi
+if [ "$SIDEBARS" = 1 ] && [ "$(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)" != patched ]; then
+    fail "PATCH_HMI=0: the picture is not at x = 0, so the side panels stay visible"
+    SIDEBARS=0
+fi
+
+# ---- 1b. CarPlay across the whole screen (only with side panels that can hide) ---------
+CP_WANT=0
+if [ "$CARPLAY_FULLSCREEN" = 1 ]; then
+    if [ "$SIDEBARS" = 1 ]; then CP_WANT=1
+    else say "CARPLAY_FULLSCREEN needs the side panels that hide (SIDEBARS) - CarPlay stays stock"; fi
+fi
+cp_apply_all "$CP_WANT"
+if [ "$CP_WANT" = 1 ] && [ "$(cp_state)" = patched ]; then
+    if [ ! -f "$CPMARK" ]; then
+        root_rw; echo "the CarPlay part of 03 is applied: the watcher follows CarPlay too" > "$CPMARK"
+        RESTART_W=1; say "the watcher follows CarPlay too"
+    fi
+elif [ -e "$CPMARK" ]; then
+    root_rw; rm -f "$CPMARK"; RESTART_W=1; say "the watcher no longer follows CarPlay"
+fi
+
+# ---- 2. /home/root/cfg (this feature's own file; only key=value lines) ----------------
+if [ "$AA_CFG" = 1 ]; then
+    if ! cmp -s "$D/cfg" "$CFG" 2>/dev/null; then
+        root_rw
+        if [ -f "$CFG" ] && ! grep -q '^nacu=' "$CFG"; then
+            mkdir -p "$BKP"; cp "$CFG" "$BKP/cfg.found-before" 2>/dev/null
+            say "a foreign $CFG existed - saved to $BKP/cfg.found-before"
+        fi
+        mkdir -p "$(dirname "$CFG")"
+        tr -d '\r' < "$D/cfg" | grep '=' > "$CFG" && chmod 644 "$CFG"
+        say "installed $CFG"
+    fi
+elif [ -f "$CFG" ] && grep -q '^nacu=' "$CFG"; then
+    root_rw; rm -f "$CFG"; say "removed $CFG"
+fi
+
+# ---- 3. side panels: our marked block in each QML file -------------------------------
+for n in $SB_FILES; do
+    f="$SB/$n"
+    [ -f "$f" ] || continue
+    if [ "$SIDEBARS" = 1 ]; then
+        blk_is_current "$f" && continue
+        blk_expected "$f" "$T/nacu03-sb.block" || { rm -f "$T/nacu03-sb.block"; fail "root id not found in $f - unchanged"; continue; }
+        if blk_has "$f"; then
+            # an older version of our block: take out exactly our lines, then insert the current one
+            if blk_remove "$f"; then say "replacing our older block in $f"
+            else fail "could not replace our older block in $f"; rm -f "$T/nacu03-sb.block"; continue; fi
+        else
+            backup "$f" || { rm -f "$T/nacu03-sb.block"; continue; }
+        fi
+        if blk_insert "$f" "$SB_ANCHOR" "$T/nacu03-sb.block"; then say "added our block to $f"
+        else fail "could not add our block to $f - unchanged"; fi
+        rm -f "$T/nacu03-sb.block"
+    elif blk_has "$f"; then
+        if blk_remove "$f"; then say "removed our block from $f"
+        else fail "could not remove our block from $f"; fi
+    fi
+done
+
+# ---- 4. watcher service (this feature's own unit) --------------------------------------
+if [ "$SIDEBARS" = 1 ]; then
+    if ! cmp -s "$D/$UNIT" "$UNIT_DST" 2>/dev/null; then
+        # a changed unit (an upgrade): the running watcher is the old one - the new one is started below
+        root_rw; cp "$D/$UNIT" "$UNIT_DST" && chmod 644 "$UNIT_DST"; RELOAD=1; RESTART_W=1; say "installed $UNIT_DST"
+    fi
+    if [ ! -L "$UNIT_WANTS" ] && [ ! -e "$UNIT_WANTS" ]; then
+        root_rw; mkdir -p "$(dirname "$UNIT_WANTS")"; ln -s "../$UNIT" "$UNIT_WANTS"; RELOAD=1
+    fi
+    if [ -L "$UNIT_WANTS_OLD" ] || [ -e "$UNIT_WANTS_OLD" ]; then
+        root_rw; rm -f "$UNIT_WANTS_OLD"; RELOAD=1; say "the watcher now starts with basic.target (version 3.9)"
+    fi
+else
+    if [ -e "$UNIT_DST" ] || [ -L "$UNIT_WANTS" ] || [ -e "$UNIT_WANTS" ] || [ -L "$UNIT_WANTS_OLD" ] || [ -e "$UNIT_WANTS_OLD" ]; then
+        systemctl stop "$UNIT" 2>/dev/null
+        root_rw; rm -f "$UNIT_WANTS" "$UNIT_WANTS_OLD" "$UNIT_DST"; RELOAD=1; say "removed $UNIT"
+    fi
+    [ -f "$FLAG" ] && echo 0 > "$FLAG"
+    rm -f "$MARK"
+fi
+[ "$RELOAD" = 1 ] && systemctl daemon-reload 2>/dev/null
+if [ "$SIDEBARS" = 1 ]; then
+    # the watcher reads carplay-on only when it starts: restart it when that changed
+    if [ "$RESTART_W" = 1 ]; then systemctl --no-block restart "$UNIT" 2>/dev/null
+    elif [ "$RELOAD" = 1 ]; then systemctl --no-block start "$UNIT" 2>/dev/null; fi
+fi
+
+sync
+[ "$MMC_BACK_RO" = 1 ] && mount -o remount,ro /mnt/mmc_ovip 2>/dev/null
+# exit 2 = something asked for in ./config was not applied (see the !! lines);
+# install.sh / uninstall.sh report it, boot-apply.sh only logs it
+[ "$FAILS" = 0 ] && exit 0
+say "$FAILS part(s) not applied - see the lines with !!"
+exit 2

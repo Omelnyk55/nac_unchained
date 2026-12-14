@@ -1,0 +1,247 @@
+#!/bin/sh
+# ============================================================================
+# NAC UNCHAINED - 05 Speed and touch - feature-apply.sh (version 3: + Android
+# Auto at 60; version 2: the mode from ls -l - the NAC has no stat)
+# Idempotent. Run by install.sh and at every boot by nac-unchained.service.
+#     sh feature-apply.sh            apply / undo according to ./config
+#     sh feature-apply.sh --status   only report, change nothing
+# A file named DISABLED next to this script undoes everything.
+# Every undo puts back the STOCK values written in this script (never "what
+# was there before"), so installing over an older 05 and removing it later
+# leaves the stock files.
+#
+#  FULL_FRAME_RATE  /usr/bin/ovip-sys-framerate-reduction.sh, ONE line: the
+#             default refresh interval of the screen "2" (every 2nd refresh
+#             of the 49 Hz screen = 24.5 pictures per second) -> "1" (49).
+#             Only the exact stock line is changed and only our exact line is
+#             changed back; anything else there is someone else's change: it
+#             is left alone and reported. Takes effect at once (the stock
+#             script is run to recalculate) when the compositor runs.
+#  FAST_TOUCH our own files only:
+#             /etc/udev/rules.d/61-nacu-fasttouch.rules
+#             /etc/systemd/system/nacu-touchd.service
+#             /etc/systemd/system/wayland.service.wants/nacu-touchd.service
+#             (the .wants folder is made if missing, and removed again only
+#             if this feature made it and it is empty). Takes effect at the
+#             next boot. Switched off, a running relay is NOT stopped: the
+#             compositor holds its device until the reboot.
+#  AA_60FPS   /usr/lib/ovip/Android/libAndroidAutoAppLogic.so, ONE byte: the
+#             Android Auto program asks the phone for 30 pictures per second
+#             (CAAPVideoManager: setMaxScreenFramerate(1), "mov r1, #1" at
+#             file offset 0xda7c4) -> 2 = 60 (Android Auto knows only 30 and
+#             60; the 49 Hz screen shows up to 49). Only when the 32 bytes
+#             around it are exactly the stock ones (size + md5 of the window);
+#             undone only from exactly ours; anything else there is someone
+#             else's change: left alone and reported. Patched in a copy and
+#             swapped in at once (mv), same mode; the running program keeps
+#             the old one: takes effect at the next boot. Not while the try
+#             of try-aa60.sh is mounted over the library.
+# Independence: no stock or other feature's file is replaced; the frame-rate
+# script gets one line and the Android Auto library one byte changed in place
+# (whole-file emergency copies in /opt/nac-unchained/backup/05-speed-touch,
+# made once from the stock files; an undo that gives back exactly such a copy
+# also gives back its mode and time). No other feature touches these files.
+# NACU_ROOT is only for tests on a PC (empty on the NAC).
+# ============================================================================
+R=${NACU_ROOT:-}
+ID=05-speed-touch
+D=$R/opt/nac-unchained/features/$ID
+BKP=$R/opt/nac-unchained/backup/$ID
+FR=$R/usr/bin/ovip-sys-framerate-reduction.sh
+FR_STOCK='  newFramerate="2"'
+FR_OURS='  newFramerate="1"  # NACU 05-speed-touch: every refresh, 49 Hz (stock: "2" = every 2nd)'
+SYSD=$R/etc/systemd/system
+UNIT=nacu-touchd.service
+UNIT_DST=$SYSD/$UNIT
+WANTS_DIR=$SYSD/wayland.service.wants
+WANTS=$WANTS_DIR/$UNIT
+MADE_WANTS=$D/made-wants-dir
+RULE=$R/etc/udev/rules.d/61-nacu-fasttouch.rules
+AAL=$R/usr/lib/ovip/Android/libAndroidAutoAppLogic.so
+AAL_SIZE=1614304
+AAL_OFF=894916                              # 0xda7c4: the byte of "mov r1, #1" (stock 01, ours 02)
+AAL_WIN=894900                              # 32 bytes from here: the signature of that place
+AAL_WIN_STOCK=4684d52cf7cab6a4121e647b600f8bb5
+AAL_WIN_OURS=a21444b91c97e0aecc524f221de89249
+MOUNTS=$R/proc/mounts
+
+FULL_FRAME_RATE=1; FAST_TOUCH=1; HOLD_FRAMES=0; AA_60FPS=1
+[ -r "$D/config" ] && . "$D/config"
+CFG="FULL_FRAME_RATE=$FULL_FRAME_RATE FAST_TOUCH=$FAST_TOUCH HOLD_FRAMES=$HOLD_FRAMES AA_60FPS=$AA_60FPS"
+DIS=no
+if [ -e "$D/DISABLED" ]; then FULL_FRAME_RATE=0; FAST_TOUCH=0; AA_60FPS=0; DIS=yes; fi
+
+say() { echo "$ID: $*"; }
+fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
+changed=0; FAILS=0; RATE_CHANGED=0
+rw() { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
+put() {   # put <source> <target> <mode>
+    cmp -s "$1" "$2" 2>/dev/null && return 0
+    rw
+    cp "$1" "$2" && chmod "$3" "$2" && say "installed $2"
+}
+present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
+
+fr_state() {   # stock | ours | other | missing
+    [ -f "$FR" ] || { echo missing; return; }
+    if grep -qxF "$FR_OURS" "$FR"; then echo ours
+    elif [ "$(grep -cxF "$FR_STOCK" "$FR")" = 1 ]; then echo stock
+    else echo other; fi
+}
+mode_of() {   # the permission bits as 3 octal digits, from ls -l (the NAC has no stat)
+    ls -ld "$1" 2>/dev/null | awk '{ s = ""
+        for (k = 0; k < 3; k++) { d = 0
+            for (i = 0; i < 3; i++) { d = d * 2; if (substr($1, 2 + k * 3 + i, 1) != "-") d = d + 1 }
+            s = s d }
+        print s }'
+}
+fr_set() {   # fr_set <line now> <new line>: only that one line, file replaced atomically, same mode
+    tmp=$FR.nacu05-tmp
+    mode=$(mode_of "$FR")
+    case "$mode" in [0-7][0-7][0-7]) ;; *) mode=555 ;; esac
+    awk -v a="$1" -v b="$2" '!done && $0 == a { print b; done = 1; next } { print }' "$FR" > "$tmp" &&
+        chmod "$mode" "$tmp" && mv -f "$tmp" "$FR" && return 0
+    rm -f "$tmp"
+    return 1
+}
+
+# ---- the Android Auto library: one byte ----
+win_md5() { dd if="$1" bs=1 skip="$2" count=32 2>/dev/null | md5sum | cut -d' ' -f1; }
+fsize() { wc -c < "$1" 2>/dev/null | tr -d ' '; }
+aal_mounted() { grep -q " $AAL " "$MOUNTS" 2>/dev/null; }   # the try of try-aa60.sh
+aal_state() {   # stock | ours | other | missing
+    [ -f "$AAL" ] || { echo missing; return; }
+    [ "$(fsize "$AAL")" = "$AAL_SIZE" ] || { echo other; return; }
+    case "$(win_md5 "$AAL" "$AAL_WIN")" in
+        "$AAL_WIN_STOCK") echo stock ;;
+        "$AAL_WIN_OURS") echo ours ;;
+        *) echo other ;;
+    esac
+}
+aal_set() {   # aal_set <octal byte> <window md5 expected after>: in a copy, checked, swapped in, same mode
+    tmp=$AAL.nacu05-tmp
+    mode=$(mode_of "$AAL")
+    case "$mode" in [0-7][0-7][0-7]) ;; *) mode=444 ;; esac
+    cp -p "$AAL" "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+    chmod u+w "$tmp"
+    # the NAC's BusyBox dd has no conv=notrunc: dd writes to its stdout, the copy
+    # opened read-write (1<>, never truncated), after seeking to the byte
+    printf "$1" | dd bs=1 seek="$AAL_OFF" 1<>"$tmp" 2>/dev/null
+    if [ "$(win_md5 "$tmp" "$AAL_WIN")" = "$2" ] && [ "$(fsize "$tmp")" = "$AAL_SIZE" ]; then
+        chmod "$mode" "$tmp" && mv -f "$tmp" "$AAL" && return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+free_kb() { df -k "$(dirname "$1")" 2>/dev/null | tail -n 1 | awk '{ print $(NF-2) }'; }
+
+if [ "$1" = "--status" ]; then
+    say "state: $([ "$DIS" = yes ] && echo "DISABLED (switched off)" || echo on); config: $CFG"
+    say "  frame rate line in $FR: $(fr_state)"
+    say "  touch: rule $(present "$RULE"), unit $(present "$UNIT_DST"), enabled $(present "$WANTS")"
+    case "$(aal_state)" in
+        ours) a="60 (ours)" ;; stock) a="30 (stock)" ;; *) a="$(aal_state)" ;;
+    esac
+    say "  Android Auto asks the phone for: $a - $AAL$(aal_mounted && echo " (the try of try-aa60.sh is mounted over it)")"
+    if [ -z "$R" ]; then
+        l=$(readlink /dev/input/localgestures0 2>/dev/null)
+        n=$(cat "/sys/class/input/${l##*/}/device/name" 2>/dev/null)
+        say "  relay: $(pidof nacu05-touchd >/dev/null 2>&1 && echo running || echo "not running"); /dev/input/localgestures0 -> ${l:-?} (\"$n\")"
+    fi
+    exit 0
+fi
+
+# ---- the frame rate: one line ----
+st=$(fr_state)
+if [ "$FULL_FRAME_RATE" = 1 ]; then
+    case "$st" in
+        ours) ;;
+        stock)
+            rw
+            mkdir -p "$BKP" && [ -f "$BKP/ovip-sys-framerate-reduction.sh" ] || cp -p "$FR" "$BKP/" 2>/dev/null
+            if fr_set "$FR_STOCK" "$FR_OURS"; then say "frame rate: every refresh of the screen (49 Hz) - $FR"; RATE_CHANGED=1
+            else fail "cannot change $FR - the frame rate stays stock"; fi ;;
+        missing) fail "$FR not found - the frame rate part is not applied" ;;
+        other) fail "$FR: the default frame-rate line is not the known stock one (someone else's change?) - left as it is" ;;
+    esac
+elif [ "$st" = ours ]; then
+    rw
+    if fr_set "$FR_OURS" "$FR_STOCK"; then
+        say "frame rate: the stock line is back - $FR"; RATE_CHANGED=1
+        # byte for byte the emergency copy (made with cp -p): also its mode and time, as stock
+        if cmp -s "$BKP/ovip-sys-framerate-reduction.sh" "$FR"; then
+            chmod "$(mode_of "$BKP/ovip-sys-framerate-reduction.sh")" "$FR" 2>/dev/null
+            touch -r "$BKP/ovip-sys-framerate-reduction.sh" "$FR" 2>/dev/null
+        fi
+    else fail "cannot change $FR back"; fi
+fi
+
+# ---- the touch relay: our own files ----
+if [ "$FAST_TOUCH" = 1 ]; then
+    put "$D/61-nacu-fasttouch.rules" "$RULE" 644
+    put "$D/$UNIT" "$UNIT_DST" 644
+    if [ ! -d "$WANTS_DIR" ]; then
+        rw; mkdir -p "$WANTS_DIR" && : > "$MADE_WANTS"
+    fi
+    if [ ! -L "$WANTS" ] && [ ! -e "$WANTS" ]; then
+        rw; ln -s "../$UNIT" "$WANTS" && say "enabled $UNIT (starts before the compositor; active after a reboot)"
+    fi
+else
+    for f in "$WANTS" "$UNIT_DST" "$RULE"; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        rw; rm -f "$f"; say "$([ "$DIS" = yes ] && echo DISABLED || echo FAST_TOUCH=0) - removed $f"
+    done
+    if [ -e "$MADE_WANTS" ]; then          # only a folder this feature made, and only when empty
+        if [ ! -d "$WANTS_DIR" ]; then
+            rm -f "$MADE_WANTS"
+        elif [ -z "$(ls -A "$WANTS_DIR" 2>/dev/null)" ]; then
+            rw; rmdir "$WANTS_DIR" && rm -f "$MADE_WANTS" && say "removed $WANTS_DIR (made by this feature, now empty)"
+        fi
+    fi
+fi
+
+# ---- Android Auto at 60: one byte of the library ----
+if aal_mounted; then
+    if [ "$AA_60FPS" = 1 ] || [ "$(aal_state)" = ours ]; then
+        fail "the try of try-aa60.sh is mounted over $AAL - run 05_Speed_And_Touch/try-aa60.sh --stop (or reboot), then this again"
+    fi
+else
+    st=$(aal_state)
+    if [ "$AA_60FPS" = 1 ]; then
+        case "$st" in
+            ours) ;;
+            stock)
+                if ! [ "$(free_kb "$AAL")" -gt 4096 ] 2>/dev/null; then
+                    fail "less than 4 MB free next to $AAL - Android Auto stays at 30"
+                else
+                    rw
+                    mkdir -p "$BKP" && [ -f "$BKP/libAndroidAutoAppLogic.so" ] || cp -p "$AAL" "$BKP/" 2>/dev/null
+                    if aal_set '\002' "$AAL_WIN_OURS"; then say "Android Auto: asks the phone for 60 pictures per second (after a reboot) - $AAL"
+                    else fail "cannot change $AAL - Android Auto stays at 30"; fi
+                fi ;;
+            missing) fail "$AAL not found - the Android Auto part is not applied" ;;
+            other) fail "$AAL: not the known stock bytes at that place (another firmware, or someone else's change?) - left as it is" ;;
+        esac
+    elif [ "$st" = ours ]; then
+        rw
+        if aal_set '\001' "$AAL_WIN_STOCK"; then
+            say "Android Auto: the stock byte is back (30; after a reboot) - $AAL"
+            # byte for byte the emergency copy (made with cp -p): also its mode and time, as stock
+            if cmp -s "$BKP/libAndroidAutoAppLogic.so" "$AAL"; then
+                chmod "$(mode_of "$BKP/libAndroidAutoAppLogic.so")" "$AAL" 2>/dev/null
+                touch -r "$BKP/libAndroidAutoAppLogic.so" "$AAL" 2>/dev/null
+            fi
+        else fail "cannot change $AAL back"; fi
+    fi
+fi
+
+if [ "$changed" = 1 ]; then
+    sync
+    systemctl daemon-reload 2>/dev/null
+    udevadm control --reload 2>/dev/null
+fi
+# the new frame rate at once (the stock script recalculates with the reasons now active)
+if [ "$RATE_CHANGED" = 1 ] && [ -z "$R" ] && pidof wayland-viv-compositor >/dev/null 2>&1; then
+    /usr/bin/ovip-sys-framerate-reduction.sh nacu05 end >/dev/null 2>&1
+fi
+[ "$FAILS" = 0 ]

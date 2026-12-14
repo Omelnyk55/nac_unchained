@@ -1,0 +1,104 @@
+# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - settings
+# (shell syntax, read by wireless-aa-run.sh every time nacu-wireless-aa.service
+# starts). After a change:   systemctl restart nacu-wireless-aa.service
+# (only the watcher restarts - a running Android Auto session goes on).
+CONFIG_VERSION=1
+
+# The port of the head unit server on the phone (Android Auto settings ->
+# developer settings -> "Start head unit server"). 5277 unless it was changed
+# on the phone. The two firewall rules of this feature open exactly this port,
+# from the NAC to the devices in its own hotspot.
+PORT=5277
+
+# After a start of the NAC no phone is dialled before the NAC has finished its
+# own start-up (the stock mark /run/luc_startup_finished, as feature 01 waits
+# for it): until then the NAC's own log runs 20-47 s late, and what listens to
+# it (the side panels of feature 03) would learn of the picture half a minute
+# late. STARTUP_WAIT=0: dial at once, as before watcher version 7.
+# STARTUP_SETTLE: seconds more after the mark has appeared. STARTUP_MAX: seconds
+# after the start of the NAC after which it goes on without the mark.
+#STARTUP_WAIT=1
+#STARTUP_SETTLE=3
+#STARTUP_MAX=180
+
+# The hotspot keeper (watcher version 9, 08.12; version 10, 09.12). When the
+# NAC's own recovery restarts the Wi-Fi chip and service (after the Wi-Fi bus
+# hung), it stops 8 of the NAC's connection services and nothing starts them
+# again before a reboot: no Wi-Fi at all, the menu switches nothing. The
+# keeper starts them again with the NAC's own script once that restart is over
+# (AP_RETURN_SERVICES=0: not done); then the NAC itself brings back what was
+# chosen in its menu. A hotspot that had been on at most AP_RETURN_WINDOW
+# seconds before the old Wi-Fi manager was last seen, and is still off both
+# AP_RETURN_SETTLE seconds after the new one appeared and AP_RETURN_NACWAIT
+# seconds after the NAC's client interface is there again, is switched on
+# again by the keeper - once, with the call the NAC's menu makes (ApEnable),
+# and only with the NAC's client of a home network off; then it waits up to
+# AP_RETURN_WAIT seconds for it. Both at most AP_RETURN_MAX times while the
+# watcher runs; AP_RETURN_STEP: seconds between two looks. A hotspot switched
+# off in the menu stays off. AP_RETURN=0: no keeper at all.
+#AP_RETURN=1
+#AP_RETURN_SERVICES=1
+#AP_RETURN_STEP=5
+#AP_RETURN_WINDOW=90
+#AP_RETURN_SETTLE=20
+#AP_RETURN_NACWAIT=60
+#AP_RETURN_WAIT=60
+#AP_RETURN_MAX=3
+
+# Bluetooth during a wireless session - Android Auto (its watcher, versions 11
+# and 12) and CarPlay (its watcher, version 5); 10.12. With the NAC's Bluetooth
+# on the wireless session lags (bench 10.12: 61-66 % of the answers of the
+# link more than 1 s late; Bluetooth off: 4.5 %). BT_OFF=1 (also when this line
+# is missing): when a wireless session of ours starts and Bluetooth is on, the
+# watcher switches it off, and BT_ON_DELAY seconds after that session has ended
+# it switches it on again - unless the session is back by then. Only what a
+# watcher switched off is switched on again by it. A phone on a cable changes
+# nothing: Bluetooth is never switched off for it, and a phone plugged in by
+# cable during a wireless session switches it on again at once (version 12:
+# whose session runs is told by the Android Auto service's list of devices;
+# for CarPlay: by the link of the receiver's connection - the hotspot or usb0).
+# The price with Android Auto: no calls through the car while a wireless
+# session runs (CarPlay carries its calls itself). A restart of a watcher
+# (systemctl restart nacu-wireless-aa.service / nacu-wireless-cp.service)
+# switches Bluetooth on again; a session that still runs gets it switched off
+# again at the next look.
+# BT_OFF=0: Bluetooth is left alone.
+#BT_OFF=1
+#BT_ON_DELAY=3
+
+# Wireless CarPlay through the NAC's own hotspot (feature version of 04.12).
+# CARPLAY=1 (also when this line is missing): our libraries are loaded into the
+# media service and the CarPlay service, and nacu-wireless-cp.service keeps the
+# hotspot settings for the iPhone and makes the NAC's Bonjour service join the
+# hotspot. CARPLAY=0: nothing of this feature near those services.
+# After a change:   sh /opt/nac-unchained/features/02-wireless-aa/feature-apply.sh
+# and a reboot (the libraries get into the services when they start).
+CARPLAY=1
+# The CarPlay watcher: restart the Bonjour service (mdnsd) once as soon as the
+# hotspot is up (version 3), and again while mdnsd has not joined it (the
+# CarPlay service restarts with it and so starts afresh for the hotspot; never
+# while a CarPlay session runs) - at most CP_RESTART_MAX times for one hotspot,
+# CP_RESTART_GAP seconds apart; CP_STEP: seconds between two looks.
+#CP_MDNSD_RESTART=1
+#CP_RESTART_MAX=2
+#CP_RESTART_GAP=30
+#CP_STEP=5
+# The watcher (version 2, 07.12) also brings a dropped CarPlay session back: when
+# the receiver of the CarPlay service has lost its connection (version 3: or the
+# Bluetooth talk of the iPhone ended with no session seen - a session shorter
+# than the looks) and none comes again within CP_RECONNECT_WAIT seconds while a
+# device is in the hotspot, it restarts mdnsd (the CarPlay service restarts with
+# it and calls the iPhone again) - at most CP_RECONNECT_MAX times in a row with
+# no session after them (version 4, 09.12; every session that comes back starts
+# the count afresh - before, at most that many for one hotspot), and not while
+# the iPhone has been back on Bluetooth less than CP_BT_GRACE seconds (it is
+# coming back by itself then; 0: no such wait). CP_RECONNECT=0: never. And once
+# for one hotspot when no first session has come CP_FIRST_WAIT seconds after the
+# iPhone is in the hotspot and talks to the NAC over Bluetooth (CP_FIRST_WAIT=0:
+# never). Every restart: never during a session, at least CP_RESTART_GAP seconds
+# after the one before.
+#CP_RECONNECT=1
+#CP_RECONNECT_WAIT=10
+#CP_RECONNECT_MAX=3
+#CP_BT_GRACE=10
+#CP_FIRST_WAIT=60

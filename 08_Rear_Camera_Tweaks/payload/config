@@ -1,0 +1,25 @@
+# NAC UNCHAINED - 08 Rear Camera Tweaks - settings
+# (/opt/nac-unchained/features/08-rear-camera/config; kept by install.sh unless --reset)
+# Changes take effect with the next REBOOT of the NAC (they are read at boot, before
+# parkaid starts). Check them: sh /opt/nac-unchained/features/08-rear-camera/feature-apply.sh --status
+CONFIG_VERSION=1
+
+# WORDS: what our library in parkaid does - the same words as the bench probe
+# (cam-try.sh start "WORDS"); "on" is added at boot. Letters, digits, "=", "." and
+# spaces only, at most 500 characters; anything else and the boot is stock.
+# The base (the same in version 1 - library 3.5 dev 3, 08.12.2026 - and in version 2 -
+# library 3.6 dev 5, 13.12.2026; NTSC camera of the bench):
+#   hires=1          the views drawn at the size they are shown at
+#   full=1           the camera on the whole wide screen (with our QML of the camera
+#                    screen; version 2: the standard view, the view from above and
+#                    the 180 view, with feature 03 also the bottom bar and the back
+#                    arrow; other camera screens - e.g. automatic parking - show the
+#                    wide picture squeezed); full=0: the stock screen
+#   fullw=1539       full: the width of the main view (819..1539)
+#   trace=1          frames traced into /tmp/nacu08-cam.log after each trigger
+#   shader=bilinear  the camera picture filter: stock, bilinear, sharp or easu
+#   rcas=0           extra sharpening in the window pass, 0..100 (0: off)
+# Other words (README.md of 08_Rear_Camera_Tweaks): amount=P flat=N mainx=X panelx=X panels=0|1 ext=0|1
+# zoom=P zoomy=P main=WxH panel=WxH lines=0|1 pix=1|0 mirror=1|0 aas=0|1 bench=N dump=0|1
+# full40=1|0 full50=1|0 pano=mid|stretch|crop wins=1|0 (version 2)
+WORDS="hires=1 full=1 fullw=1539 trace=1 shader=bilinear rcas=0"

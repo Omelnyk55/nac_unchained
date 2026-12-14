@@ -1,0 +1,5 @@
+# NAC UNCHAINED - what install-all.sh and uninstall-all.sh show about this feature.
+# NAME = its name, INFO = one line on what it does, ALT = the number of a feature it
+# is never installed together with (an alternative). Nothing of this goes to the NAC's /opt.
+NAME=Wireless Android Auto And CarPlay
+INFO=Android Auto and CarPlay without a cable, over the NAC's own Wi-Fi hotspot

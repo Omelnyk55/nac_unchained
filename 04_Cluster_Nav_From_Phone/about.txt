@@ -1,0 +1,6 @@
+# NAC UNCHAINED - what install-all.sh and uninstall-all.sh show about this feature.
+# NAME = its name, INFO = one line on what it does, ALT = the number of a feature it
+# is never installed together with (an alternative). Nothing of this goes to the NAC's /opt.
+NAME=Cluster Nav From Phone
+INFO=the Android Auto map on the instrument cluster, cut from the main screen
+ALT=06

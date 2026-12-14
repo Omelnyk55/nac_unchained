@@ -1,0 +1,37 @@
+# NAC UNCHAINED - 04 Cluster navigation from the phone - settings
+# (shell syntax, read by clusternav-run.sh every time nacu-clusternav.service
+# starts). After a change:   systemctl restart nacu-clusternav.service
+# (only the map program restarts - Android Auto keeps running).
+CONFIG_VERSION=1
+
+# Map scale on the cluster: cluster pixels per screen pixel (0.42..3.0).
+# Smaller = more map around the car arrow (and more of the navigator's own
+# panels), bigger = closer map. 0.71 = the user's choice on the bench (20.11;
+# the first bench tries 19.11 were 0.9-1.0). On the full cluster view
+# (800x354) 0.71 takes 1128x500 of the screen picture.
+ZOOM=0.71
+
+# clamp = the picture stays on the map card of the Android Auto screen (no
+# background); fill = the car arrow always in the middle, background past the
+# map card.
+EDGE=clamp
+
+# 1 = keep the Android Auto video coming while the NAC shows radio / climate /
+# its menu (needed for the map on the cluster then). 0 = do not ask for it.
+KEEP_VIDEO=1
+
+# 1 = the map on the cluster only while Android Auto is NOT on the main screen
+# (while it is there, the cluster shows the NAC map); 0 = always, also while
+# Android Auto is on the main screen.
+ONLY_OFF_SCREEN=1
+
+# 1 = no "Area not mapped" on the cluster while our map is shown there: the
+# NAC navigation loads a small library that makes its street-name frame say
+# "map here" for that time (the NAC map keeps its text). 0 = stock.
+# Needs NAC 44.07.33.32. After a change:
+#   sh /opt/nac-unchained/features/04-cluster-nav/feature-apply.sh   and a reboot
+# (0 already works after: systemctl restart nacu-clusternav.service)
+HIDE_UNMAPPED=1
+
+# More options for nacu-clusternav, e.g. EXTRA="--mode full"
+EXTRA=""
