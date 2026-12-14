@@ -1,0 +1,5 @@
+# NAC UNCHAINED - what install-all.sh and uninstall-all.sh show about this feature.
+# NAME = its name, INFO = one line on what it does, ALT = the number of a feature it
+# is never installed together with (an alternative). Nothing of this goes to the NAC's /opt.
+NAME=Themes Menus
+INFO=themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (Pixel)

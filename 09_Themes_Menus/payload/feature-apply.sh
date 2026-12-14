@@ -1,0 +1,137 @@
+#!/bin/sh
+# ============================================================================
+# NAC UNCHAINED - 09 Themes Menus - feature-apply.sh (version 1.0.1, 07.12: the
+# status in the words of the other features - units with their paths, "running
+# now:" instead of the raw mount lines (those only when there are not 4); version
+# 1, 01.12)
+# Idempotent. Run by install.sh / uninstall.sh and at every boot by
+# nac-unchained.service.
+#     sh feature-apply.sh              our hooks in /etc as they should be
+#     sh feature-apply.sh --status     only report, change nothing
+#     sh feature-apply.sh --selfcheck  the whole chain in a mount namespace of
+#                                      its own (selfcheck.sh); changes nothing
+#                                      the interface sees
+#  - normal: our two units in /etc/systemd/system, identical to the copies in
+#    this folder, each enabled with a link in focussed.target.wants (the stock
+#    folder of the interface master; it is never made or removed by us):
+#      nacu09-themes.service   lays the theme files over at boot (apply.sh),
+#                              before the interface master;
+#      nacu09-confirm.service  the boot guard's confirmation (confirm.sh);
+#  - DISABLED (a file of that name in this folder): both units and links away.
+#    Mounts of this boot stay until the reboot (taking them off now would leave
+#    a selected theme 7 or 8 without pictures); sh apply.sh undo takes them off.
+# Nothing else of the NAC is changed here: the theme files are laid over at
+# boot, for that boot only (apply.sh). No stock or other feature's file is
+# touched; only files with our own names are added and removed.
+# Exit code: 0 when everything asked for is done, 1 otherwise (lines with !!).
+# NACU_ROOT is only for tests on a PC (empty on the NAC).
+# ============================================================================
+set -f
+R=${NACU_ROOT:-}
+TMPD=${NACU_TMP:-/tmp}
+ID=09-themes-menus
+D=$R/opt/nac-unchained/features/$ID
+ST=$D/state
+SYSD=$R/etc/systemd/system
+WANTS=$SYSD/focussed.target.wants
+UNITS="nacu09-themes.service nacu09-confirm.service"
+changed=0; FAILS=0
+
+say()  { echo "$ID: $*"; }
+fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
+rw()   { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
+present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
+ours() { grep -E 'nacu09|libUniversePlugin_Pixel|SETTINGS_0013SkinLogic|Pixel_hd/assets/images' "$R/proc/mounts" 2>/dev/null; }
+put() {      # put <source> <target> <mode>: our unit, written via a new file and mv
+    cmp -s "$1" "$2" 2>/dev/null && return 0
+    rw
+    if cp "$1" "$2.nacu09-new" 2>/dev/null && chmod "$3" "$2.nacu09-new" && mv -f "$2.nacu09-new" "$2"; then
+        say "installed $2"
+    else
+        rm -f "$2.nacu09-new"; fail "cannot install $2"
+    fi
+}
+gone() {     # gone <file>: one of our files in /etc away
+    [ -e "$1" ] || [ -L "$1" ] || return 0
+    rw; rm -f "$1"
+    if [ -e "$1" ] || [ -L "$1" ]; then fail "cannot remove $1"; else say "removed $1"; fi
+}
+
+OFF=0; [ -e "$D/DISABLED" ] && OFF=1
+
+if [ "$1" = "--status" ]; then
+    if [ "$OFF" = 1 ]; then st="DISABLED (switched off)"
+    elif [ -e "$ST/tripped" ]; then st="switched OFF by the boot guard: $(cat "$ST/tripped" 2>/dev/null) [run install.sh to try again]"
+    else st=on; fi
+    say "state: $st"
+    say "  boot guard: unconfirmed boots in a row: $(cat "$ST/pending" 2>/dev/null || echo 0) (switches off at 3)"
+    for u in $UNITS; do
+        say "  unit $SYSD/$u: $(present "$SYSD/$u"), enabled: $(present "$WANTS/$u")"
+    done
+    m=$(ours)
+    c=$(echo "$m" | grep -c .)
+    if [ -z "$m" ]; then
+        say "  running now: the stock theme files - nothing of 09 laid over on this boot"
+    elif [ "$c" = 4 ]; then
+        say "  running now: ACTIVE on this boot - our 4 mounts (theme module, theme menu, Pixel pictures, private view of the stock pictures)"
+    else
+        say "  running now: !! $c mount(s) of ours (4 when it is active):"
+        echo "$m" | sed "s/^/$ID:     /"
+    fi
+    if [ -z "$R" ] && [ -s "$TMPD/nacu09-pixelwrap.log" ]; then
+        say "  running now: wrapper log $TMPD/nacu09-pixelwrap.log: $(grep -c . "$TMPD/nacu09-pixelwrap.log") lines, complaints in it: $(grep -c '!!' "$TMPD/nacu09-pixelwrap.log"), $(grep -c 'loaded and checked' "$TMPD/nacu09-pixelwrap.log") processes loaded the stock module"
+    fi
+    if [ -s "$ST/boots.log" ]; then
+        say "  the last boots ($ST/boots.log):"
+        tail -n 6 "$ST/boots.log" | sed "s/^/$ID:     /"
+    fi
+    exit 0
+fi
+
+if [ "$1" = "--selfcheck" ]; then
+    [ -f "$D/selfcheck.sh" ] || { fail "$D/selfcheck.sh is missing - run install.sh again"; exit 1; }
+    sc_before=$(ours)
+    unshare -m sh "$D/selfcheck.sh"
+    rc=$?
+    # whatever happened in there, the system must have exactly the mounts of ours it had
+    # before (none, or those of this boot when 09 is active)
+    if [ "$(ours)" != "$sc_before" ]; then
+        fail "after the selfcheck the system has other mounts of ours than before:"
+        ours | sed "s/^/$ID:     /"
+        exit 1
+    fi
+    exit $rc
+fi
+
+if [ "$OFF" = 0 ]; then
+    if [ ! -d "$WANTS" ]; then
+        fail "$WANTS is not on this NAC - 09 cannot start before the interface; it stays off"
+        for u in $UNITS; do gone "$SYSD/$u"; done
+    else
+        for u in $UNITS; do
+            if [ ! -f "$D/$u" ]; then
+                fail "$D/$u is missing - run install.sh again"
+                gone "$WANTS/$u"
+                gone "$SYSD/$u"
+                continue
+            fi
+            put "$D/$u" "$SYSD/$u" 644
+            if [ ! -L "$WANTS/$u" ] && [ ! -e "$WANTS/$u" ]; then
+                rw
+                if ln -s "../$u" "$WANTS/$u" 2>/dev/null; then say "enabled $u"
+                else fail "cannot enable $u ($WANTS/$u)"; fi
+            fi
+        done
+    fi
+else
+    for u in $UNITS; do
+        gone "$WANTS/$u"
+        gone "$SYSD/$u"
+    done
+fi
+
+if [ "$changed" = 1 ]; then
+    sync
+    systemctl daemon-reload 2>/dev/null
+fi
+[ "$FAILS" = 0 ]
