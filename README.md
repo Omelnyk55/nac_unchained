@@ -84,6 +84,7 @@ sh uninstall-all.sh
 
 - **LF line endings only.** Scripts, udev rules and systemd units must have LF line endings. `.gitattributes` turns off line-ending conversion in Git. The installers also strip CR on the NAC.
 - **Use at your own risk.** The features were tested on a bench and in a car with firmware 44.07.33.32. There is no warranty (see the licence).
+- **Do not mix features of different authors!** E.g. If you want to install fullscreen feature from one author and cluster map from here - don't do it, no way to predict how that will work together.
 
 ## Licence
 
