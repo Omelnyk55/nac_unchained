@@ -15,7 +15,7 @@ Everything is aimed to be installed on Peugeot 3008 (P84) in the first place, ot
 | 03 | `03_True_Fullscreen` | Android Auto and CarPlay across the whole 1920×720 screen, no side panels |
 | 04 | `04_Cluster_Nav_From_Phone` | the Android Auto map on the instrument cluster, cut from the main screen. Deprecated for now, cause there is much better alternative, the 06 |
 | 05 | `05_Speed_And_Touch` | twice the frame rate, instant touch, Android Auto at 60 frames per second |
-| 06 | `06_AA_Proxy_Cluster_Map` | the phone's own navigation picture on the instrument cluster |
+| 06 | `06_AA_Proxy_Cluster_Map` | the phone's own navigation picture on the instrument cluster. A killer-feature, most sought after 'googlemaps on cluster'. For Cirocco only |
 | 07 | `07_Debloating` | less CPU load: five engineering diagnostics services do not start |
 | 08 | `08_Rear_Camera_Tweaks` | the rear camera on the whole wide screen, sharper, 25 frames per second |
 | 09 | `09_Themes_Menus` | themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (adapted from DS) |
