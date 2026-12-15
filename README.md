@@ -6,7 +6,8 @@ The features are installed on the NAC's working file system and survive reboots.
 
 ## READ THIS FIRST
 
-The features were tested, and are known to work, **only on a Peugeot 3008 (P84)**.
+The features were tested, and are known to work, **only on a Peugeot 3008 (P84)**. 
+DO NOT TRY TO INSTALL ON WAVE2 - at best, installer will refuse, at worst you may end up with bricked unit. You have been warned. When Wave2 will be supported, I will let you know.
 
 - **Other vehicles were not tested.** Installation on any other car has not been checked, even on one with the same NAC Wave 4 head unit.
 - **Operation on other cars is not guaranteed.** A feature may not work there at all, or may work wrongly. Installing on another car is entirely at your own risk.
