@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - check-clean.sh (version 2, 07.12: in the
+# NAC UNCHAINED - 09 Themes Menus - check-clean.sh (version 2.1, 15.12: the words
+# for the mounts of 09 version 1.0.2; version 2, 07.12: in the
 # style of the other features - OK / LEFT / INFO lines and a report file; also
 # the probe kits of 01.12 (their folders and logs) and every process with a file
 # of 09; version 1, 01.12)
@@ -17,7 +18,8 @@
 #   44.07.33.32 dump, when nothing of ours lies over them) and no ambiance_7/8
 #   in the Pixel picture folder;
 # - running now: our mounts (the theme module, the theme menu, the Pixel
-#   picture folder, /run/nacu09/orig-images), /run/nacu09, processes with a
+#   picture folder and the stock pictures bound inside it, the private views
+#   /run/nacu09/orig-images and our-images), /run/nacu09, processes with a
 #   file of 09 loaded, systemd, our files in /tmp (RAM).
 # - 09 changes no stock file and keeps no backups: it only lays its files over
 #   the stock ones at boot, for that boot.
@@ -94,12 +96,12 @@ fi
 echo "== running now"
 m=$(ours)
 if [ -z "$m" ]; then
-    ok "no mounts of ours (theme module, theme menu, Pixel picture folder, /run/nacu09/orig-images)"
+    ok "no mounts of ours (theme module, theme menu, Pixel picture folder and the stock pictures inside it, /run/nacu09/orig-images and our-images)"
 else
     left "$(echo "$m" | grep -c .) mount(s) of ours - gone after a reboot:"
     echo "$m" | sed 's/^/          /'
 fi
-absent "$R/run/nacu09" "the private view of the stock pictures - gone after a reboot"
+absent "$R/run/nacu09" "the private views of the pictures - gone after a reboot"
 pp=""
 for d in "$R"/proc/[0-9]*; do
     grep -q -e "$ID" -e nacu09 "$d/maps" 2>/dev/null && pp="$pp ${d##*/}"

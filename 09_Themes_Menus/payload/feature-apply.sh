@@ -1,9 +1,12 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - feature-apply.sh (version 1.0.1, 07.12: the
-# status in the words of the other features - units with their paths, "running
-# now:" instead of the raw mount lines (those only when there are not 4); version
-# 1, 01.12)
+# NAC UNCHAINED - 09 Themes Menus - feature-apply.sh (version 1.0.4, 16.12: the
+# status line for the 4 mounts of 1.0.1 with grep -x -F - BusyBox 1.21.1 of the
+# NAC finds nothing with -x alone, so the line said "!! 4 mount(s)"; version 1.0.2, 15.12: the
+# status counts the 6 mounts of apply.sh 1.0.2 and names the 4 of an older
+# version laid at this boot; version 1.0.1, 07.12: the status in the words of the
+# other features - units with their paths, "running now:" instead of the raw
+# mount lines (those only when the number is not as expected); version 1, 01.12)
 # Idempotent. Run by install.sh / uninstall.sh and at every boot by
 # nac-unchained.service.
 #     sh feature-apply.sh              our hooks in /etc as they should be
@@ -70,12 +73,15 @@ if [ "$1" = "--status" ]; then
     done
     m=$(ours)
     c=$(echo "$m" | grep -c .)
+    mp=$(echo "$m" | cut -d' ' -f2)      # the mount points
     if [ -z "$m" ]; then
         say "  running now: the stock theme files - nothing of 09 laid over on this boot"
-    elif [ "$c" = 4 ]; then
-        say "  running now: ACTIVE on this boot - our 4 mounts (theme module, theme menu, Pixel pictures, private view of the stock pictures)"
+    elif [ "$c" = 6 ]; then
+        say "  running now: ACTIVE on this boot - our 6 mounts (theme module, theme menu, Pixel pictures with the stock ones bound inside, the private views in /run/nacu09)"
+    elif [ "$c" = 4 ] && echo "$mp" | grep -q -x -F "$R/run/nacu09/orig-images" && ! echo "$mp" | grep -q -e /run/nacu09/our-images -e /.nacu09-stock; then
+        say "  running now: ACTIVE on this boot with the 4 mounts of version 1.0.1 or older; this version lays its 6 from the next boot"
     else
-        say "  running now: !! $c mount(s) of ours (4 when it is active):"
+        say "  running now: !! $c mount(s) of ours (6 when it is active):"
         echo "$m" | sed "s/^/$ID:     /"
     fi
     if [ -z "$R" ] && [ -s "$TMPD/nacu09-pixelwrap.log" ]; then

@@ -1,7 +1,12 @@
-# NAC UNCHAINED - 09 Themes Menus (feature 09-themes-menus, version 1, 01.12.2026)
+# NAC UNCHAINED - 09 Themes Menus (feature 09-themes-menus, version 1.0.4, 16.12.2026:
+# also before the interface's internal application; version 1, 01.12.2026)
 # Lays the theme files of 09 over the stock ones for this boot (bind mounts), BEFORE
 # the interface master starts: the master is ordered after this unit, so every
-# interface process sees them. apply.sh does nothing when a check fails, when the
+# interface process sees them. HMIInternalApplication (ovip-sys-hmi-uifwkappprocess.service,
+# ordered only after wayland) takes the theme module when it starts - about 6.4 s on the
+# bench - so it is ordered after this unit as well: on 16.12 the first boot after an update
+# laid the files over at 9.4 s, and that one process kept the stock module (its side panels
+# showed slot 3 as RED). apply.sh does nothing when a check fails, when the
 # feature is DISABLED or switched off by its boot guard - the boot is then stock.
 # /opt (our files) and /mnt/mmc_ovip (the stock theme files) are mounted by the stock
 # early-init in the background (bench 20.11): it waits for them up to 15 s (30 x 0.5 s,
@@ -11,6 +16,7 @@ Description=NAC UNCHAINED 09 Themes Menus (theme files for this boot)
 ConditionPathExists=!/run/prohibit_service_start
 DefaultDependencies=no
 Before=ovip-sys-hmi-uifwkmasterprocess.service
+Before=ovip-sys-hmi-uifwkappprocess.service
 
 [Service]
 Type=oneshot

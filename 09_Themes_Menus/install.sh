@@ -131,7 +131,7 @@ else
     fi
     if [ -e "$FEAT/images" ]; then
         if [ -n "$(ours)" ]; then
-            mv "$FEAT/images" "$FEAT/images.old-$$" || die "cannot move the old pictures aside"   # in use: away at the next boot
+            mv "$FEAT/images" "$FEAT/images.old-$$" || die "cannot move the old pictures aside"   # in use: confirm.sh deletes it after the next boot
         else
             rm -rf "$FEAT/images"
         fi

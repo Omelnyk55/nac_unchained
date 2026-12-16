@@ -1,11 +1,24 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - apply.sh (version 1.0.1, 07.12: only words -
-# in the selfcheck the line 3/3 no longer says "interface master not started
-# yet" (the selfcheck does not look at it); the mounts an undo could not take
-# off are shown with the name of the feature; version 1, 01.12)
+# NAC UNCHAINED - 09 Themes Menus - apply.sh (version 1.0.4, 16.12: the picture
+# trees an update leaves behind are no longer deleted here, before the mounts - on
+# the bench that took 6.7 s at the first boot after an update and a stock program
+# started before our mounts; confirm.sh deletes them after the boot is confirmed.
+# Version 1.0.3, 16.12: undo also
+# takes off a mount whose file an update has replaced. install.sh puts every
+# file in as a new file and mv; this kernel then shows the mount made from the
+# old file as "<path>\040(deleted)" in /proc/mounts, and undo of 1.0.2 did not
+# know it: the selfcheck of an update over a running 09 found the old wrapper
+# and menu still laid over and refused. Version 1.0.2, 15.12: the stock
+# pictures are bound INSIDE our picture folder. Stock programs that systemd
+# starts in a mount namespace of their own before this script
+# (DriveApplication, ClimateApplication) lost every stock icon of the theme with
+# 1.0.1: there /run/nacu09/orig-images was covered by our own tree, and the links
+# of our tree into it went round in a circle - Peugeot 508, RESEARCH 5.219.
+# Version 1.0.1, 07.12: only words; version 1, 01.12)
 #   sh apply.sh boot        at every boot, run by nacu09-themes.service BEFORE the
-#                           interface master (the unit is ordered so)
+#                           interface master (the unit is ordered so; stock
+#                           programs of other targets are not ordered after it)
 #   sh apply.sh selfcheck   the same mounts, only for selfcheck.sh in a mount
 #                           namespace of its own (no guard, no state written)
 #   sh apply.sh undo        takes our mounts off (lazily when a running program
@@ -21,10 +34,19 @@
 #    and ambiance_8/ and its theme colours recoloured (SAPPHIRE, CASHMERE);
 #  - the theme menu SETTINGS_0013SkinLogic.qml <- ours (labels of slots 3, 5, 7, 8);
 #  - the Pixel picture folder .../Pixel_hd/assets/images <- images/ of this
-#    folder: a link for every stock entry into /run/nacu09/orig-images (the stock
-#    folder, bound there first and made PRIVATE at once - else our mount over the
-#    stock folder would propagate onto that view too, the failure of probe 1), plus
-#    ambiance_7 and ambiance_8.
+#    folder: ambiance_7 and ambiance_8, and for every stock entry a RELATIVE link
+#    into .nacu09-stock/ of the same tree, onto which the stock folder is bound.
+# Six mounts, in this order:
+#    1. the stock folder at /run/nacu09/orig-images, made PRIVATE at once (else
+#       our mount over the stock folder would propagate onto it - probe 1);
+#    2. images/ of this folder at /run/nacu09/our-images, made PRIVATE at once:
+#       our tree is laid over from there, so it is no peer of /opt, and the stock
+#       folder bound inside it (6) never shows up under /opt (a rm -rf of this
+#       folder would reach the stock pictures there);
+#    3. the wrapper, 4. the menu QML, 5. our tree (2) over the stock folder;
+#    6. the stock folder (1) onto .nacu09-stock inside our tree (5). It goes
+#       wherever our tree goes: into every mount namespace that gets our tree,
+#       also one that systemd made for a stock program BEFORE this script.
 # Everything or nothing: every stock and own file is checked (MD5) before the first
 # mount, and after the mounts every path is checked again; any difference and
 # every mount is taken off - the boot goes on stock. Also when systemd stops this
@@ -49,7 +71,10 @@ PLUGIN=$R/usr/lib/ovip/Universes/libUniversePlugin_Pixel.so
 QML=$R/mnt/mmc_ovip/media/datastore/ui/HMIApplications/Settings/qml/SettingsHMILib/SETTINGS_0013SkinLogic.qml
 IMAGES=$R/mnt/mmc_ovip/media/datastore/ui/HMIResources/Universes/Pixel_hd/assets/images
 ORIGIMG=$R/run/nacu09/orig-images
+OURVIEW=$R/run/nacu09/our-images
 OURIMG=$D/images
+STOCKDIR=.nacu09-stock           # the empty folder in our tree the stock folder is bound onto
+INSIDE=$IMAGES/$STOCKDIR
 PROBE=FOND_trame_whd.png         # a picture checked in every view (themes09-check.md5)
 WRAPLOG=$TMPD/nacu09-pixelwrap.log
 GUARD_MAX=3
@@ -76,7 +101,9 @@ ui_pid() {     # the interface master's pid; selfcheck may skip it, and only in 
     fi
     pidof UIFwkMasterProcess 2>/dev/null
 }
-mounted() { grep -q " $1 " "$R/proc/mounts" 2>/dev/null; }
+# a mount made from a file that has been replaced since (install.sh: a new file and mv) shows its
+# mount point in /proc/mounts as "<path>\040(deleted)" on this kernel - it is mounted all the same
+mounted() { grep -q -F -e " $1 " -e " $1\\040(deleted) " "$R/proc/mounts" 2>/dev/null; }
 ours() { grep -E 'nacu09|libUniversePlugin_Pixel|SETTINGS_0013SkinLogic|Pixel_hd/assets/images' "$R/proc/mounts" 2>/dev/null; }
 record() {     # one line per boot into state/boots.log (boot mode only), the last 30 kept
     [ "$MODE" = boot ] || return 0
@@ -90,8 +117,10 @@ set_pending() {   # the guard's count of unconfirmed boots (boot mode only)
     sync
 }
 
-undo() {    # takes every mount of ours off (stacked ones too); 1 if anything of ours is left
-    for m in "$IMAGES" "$QML" "$PLUGIN" "$ORIGIMG"; do
+undo() {    # takes every mount of ours off (stacked ones too), the one inside our tree first (and
+            # its copy under /opt, should one ever get there - checked after the mounts);
+            # 1 if anything of ours is left (also takes off the 4 mounts of version 1.0.1 and older)
+    for m in "$INSIDE" "$OURIMG/$STOCKDIR" "$IMAGES" "$QML" "$PLUGIN" "$OURVIEW" "$ORIGIMG"; do
         k=0
         while mounted "$m" && [ "$k" -lt 4 ]; do
             umount "$m" 2>/dev/null || umount -l "$m" 2>/dev/null
@@ -168,20 +197,16 @@ fail=
 [ -n "$want_o" ] && [ "$(md5 "$D/SETTINGS_0013SkinLogic.qml")" = "$want_o" ] || fail="$fail our-menu-QML"
 [ -n "$want_7" ] && [ "$(md5 "$OURIMG/ambiance_7/$PROBE")" = "$want_7" ] || fail="$fail our-pictures-7"
 [ -n "$want_8" ] && [ "$(md5 "$OURIMG/ambiance_8/$PROBE")" = "$want_8" ] || fail="$fail our-pictures-8"
+# our tree of this version: the empty folder the stock one is bound onto (a tree of 1.0.1 has none)
+[ -d "$OURIMG/$STOCKDIR" ] && [ -z "$(ls -A "$OURIMG/$STOCKDIR" 2>/dev/null)" ] || fail="$fail our-stock-folder"
 [ -n "$(ours)" ] && fail="$fail already-mounted"
 if [ -n "$fail" ]; then
     say "!! checks failed:$fail - nothing done, this boot is stock"
     record "checks failed:$fail - stock"
     exit 0
 fi
-# trees an update left behind while they were in use (install.sh moves them aside); only at
-# boot - before our mounts nothing can use them. Never in selfcheck: the running system may
-# still have them mounted, and deleting is not limited to a mount namespace.
-if [ "$MODE" = boot ]; then
-    for old in "$D"/images.old-*; do
-        [ -e "$old" ] && rm -rf "$old"
-    done
-fi
+# (the picture trees an update left behind - images.old-* - are deleted by confirm.sh after
+# the boot is confirmed: deleting thousands of files here delays the mounts by seconds)
 # the wrapper of every interface process writes into this one log
 [ -e "$WRAPLOG" ] || { : > "$WRAPLOG" && chmod 666 "$WRAPLOG"; } 2>/dev/null
 
@@ -196,18 +221,22 @@ giveup() {     # giveup REASON: every mount off, the boot goes on stock and is n
     exit 0
 }
 
-# ---- 3. the stock pictures seen privately at /run/nacu09/orig-images ---------------
-mkdir -p "$ORIGIMG" 2>/dev/null
+# ---- 3. the stock pictures and ours, each seen privately in /run/nacu09 --------------
+mkdir -p "$ORIGIMG" "$OURVIEW" 2>/dev/null
 mount --bind "$IMAGES" "$ORIGIMG" || giveup "cannot bind the stock picture folder aside"
 mount --make-private "$ORIGIMG" || giveup "cannot make the picture view private"
 [ "$(md5 "$ORIGIMG/ambiance_1/$PROBE")" = "$want_s" ] || giveup "the private picture view does not show the stock pictures"
-say "1/3 stock pictures seen privately at /run/nacu09/orig-images"
+mount --bind "$OURIMG" "$OURVIEW" || giveup "cannot bind our picture folder aside"
+mount --make-private "$OURVIEW" || giveup "cannot make the view of our pictures private"
+[ "$(md5 "$OURVIEW/ambiance_7/$PROBE")" = "$want_7" ] || giveup "the private view of our pictures does not show them"
+say "1/3 stock pictures seen privately at /run/nacu09/orig-images, ours at /run/nacu09/our-images"
 
-# ---- 4. our three mounts -----------------------------------------------------------
+# ---- 4. our four mounts ------------------------------------------------------------
 mount -o bind "$D/nacu09-pixelwrap.so" "$PLUGIN" || giveup "cannot lay the wrapper over the theme module"
 mount -o bind "$D/SETTINGS_0013SkinLogic.qml" "$QML" || giveup "cannot lay the menu QML over"
-mount -o bind "$OURIMG" "$IMAGES" || giveup "cannot lay our picture folder over"
-say "2/3 wrapper, menu QML and picture folder laid over"
+mount -o bind "$OURVIEW" "$IMAGES" || giveup "cannot lay our picture folder over"
+mount -o bind "$ORIGIMG" "$INSIDE" || giveup "cannot bind the stock pictures inside our picture folder"
+say "2/3 wrapper, menu QML and picture folder laid over; the stock pictures bound inside it ($STOCKDIR)"
 
 # ---- 5. everything again, AFTER all mounts ------------------------------------------
 bad=
@@ -215,22 +244,24 @@ bad=
 [ "$(md5 "$QML")" = "$want_o" ] || bad="$bad QML-path-not-ours"
 [ "$(md5 "$IMAGES/ambiance_7/$PROBE")" = "$want_7" ] || bad="$bad pictures-7"
 [ "$(md5 "$IMAGES/ambiance_8/$PROBE")" = "$want_8" ] || bad="$bad pictures-8"
+[ "$(md5 "$INSIDE/ambiance_1/$PROBE")" = "$want_s" ] || bad="$bad stock-pictures-not-inside"
 [ "$(md5 "$IMAGES/ambiance_1/$PROBE")" = "$want_s" ] || bad="$bad stock-pictures-not-reached"
 [ "$(md5 "$ORIGIMG/ambiance_1/$PROBE")" = "$want_s" ] || bad="$bad private-view-changed"
 { [ -e "$ORIGIMG/ambiance_7" ] || [ -e "$ORIGIMG/ambiance_8" ]; } && bad="$bad private-view-got-ours"
+[ -e "$OURIMG/$STOCKDIR/ambiance_1" ] && bad="$bad stock-pictures-reached-opt"
 [ "$(md5 "$COPY")" = "$want_p" ] || bad="$bad stock-copy-changed"
 c=$(ours | grep -c .)
-[ "$c" = 4 ] || bad="$bad our-mounts=$c"
+[ "$c" = 6 ] || bad="$bad our-mounts=$c"
 if [ -n "$bad" ]; then
     ours >> "$LOG"
     giveup "after the mounts:$bad"
 fi
 trap - TERM INT HUP
 if [ "$MODE" = selfcheck ]; then
-    say "3/3 after the mounts: all checked, 4 mounts (the selfcheck does not look at the interface master)"
+    say "3/3 after the mounts: all checked, 6 mounts (the selfcheck does not look at the interface master)"
 else
     p=$(ui_pid)
-    say "3/3 after the mounts: all checked, 4 mounts; interface master ${p:+RUNNING (pid $p)}${p:-not started yet}"
+    say "3/3 after the mounts: all checked, 6 mounts; interface master ${p:+RUNNING (pid $p)}${p:-not started yet}"
 fi
 ours >> "$LOG"
 say "done - a reboot puts everything back"
