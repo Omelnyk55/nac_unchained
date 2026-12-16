@@ -1,6 +1,8 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 6, 13.12:
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 7, 16.12:
+# CARPLAY_CLUSTER_FPS and CARPLAY_MAIN_FPS of the config - the pictures a second
+# of the cluster and of the main screen as the iPhone is told; version 6, 13.12:
 # FULL_HEIGHT of the config in the --status report, nothing else; version 5, 04.12:
 # CARPLAY in the config - the map of the iPhone on the cluster; version 4, 03.12:
 # TURNS in the config - the phone's maneuvers on the cluster's own navigation
@@ -44,10 +46,12 @@
 #      CarPlay (CARPLAY=1 in the config, the default; only with
 #      CLUSTER_PICTURE=1 and only when the CarPlay receiver is the known one -
 #      md5 of /usr/lib/cinemo/libNmeCarPlay.so, NAC 44.07.33.32):
-#        /tmp/nacu06-cpalt      "on WORDS": what our library in the CarPlay
-#                               service reads when that service starts (WORDS:
-#                               CARPLAY_PICTURE of the config; empty = the
-#                               part of SRC_FULL)
+#        /tmp/nacu06-cpalt      "on WORDS fps=N mfps=M": what our library in
+#                               the CarPlay service reads when that service
+#                               starts (WORDS: CARPLAY_PICTURE of the config
+#                               without fps; empty = the part of SRC_FULL;
+#                               N: CARPLAY_CLUSTER_FPS, M: CARPLAY_MAIN_FPS -
+#                               no mfps with CARPLAY_MAIN_FPS=0)
 #        preload/oip-pi-dipo.service (in this folder): our part of the shared
 #          LD_PRELOAD list of the CarPlay service - it loads libnacu06cpalt.so
 #          (no order: any place in the list will do). The framework's
@@ -103,7 +107,7 @@ CP_RECV=$R/usr/lib/cinemo/libNmeCarPlay.so
 MD5_RECV=f944a481571ccb373f229974fb779cc0      # NAC 44.07.33.32: the library was made and tested for exactly this one
 CP_OK=$D/carplay-verified                  # "ls -l" of the receiver when its md5 was right
 CPSWITCH=$T/nacu06-cpalt                   # what our library in the CarPlay service reads at its start
-CP_NAMES="w h pw ph sx sy sw sh fps"
+CP_NAMES="w h pw ph sx sy sw sh fps"          # fps: taken, but not used since version 7 (CARPLAY_CLUSTER_FPS)
 WANTSDIR=$SYSD/multi-user.target.wants
 MADE_WANTS=$D/made-wants-dir               # we made multi-user.target.wants (the stock NAC has it)
 NAVDROPDIR=$SYSD/navapp.service.d
@@ -206,6 +210,21 @@ cp_words_ok() { # WORDS: every word "name=number" with a name our CarPlay librar
     done
     set +f
     [ "$cw" = 0 ]
+}
+cp_nofps() {    # cp_nofps WORDS: CP_WORDS = WORDS without fps=N - the cluster's pictures a second are
+                # CARPLAY_CLUSTER_FPS since version 7; CP_FPSWORD=1 when there was such a word
+    set -f      # no file names from a "*"
+    CP_WORDS=""; CP_FPSWORD=0
+    for cn_w in $1; do
+        case "$cn_w" in fps=*) CP_FPSWORD=1 ;; *) CP_WORDS="$CP_WORDS${CP_WORDS:+ }$cn_w" ;; esac
+    done
+    set +f
+}
+# CARPLAY_CLUSTER_FPS and CARPLAY_MAIN_FPS of the config: pictures a second 1...60 - at most two digits,
+# no zero in front (CARPLAY_MAIN_FPS=0 is checked before)
+fps_ok() {
+    case "$1" in ''|0*|*[!0-9]*|???*) return 1 ;; esac
+    [ "$1" -le 60 ]
 }
 cp_src() {      # "X,Y,WIDTH,HEIGHT" (SRC_FULL) -> the words for the seen part; nothing when it is not four numbers
     case "$1" in ''|*[!0-9,]*) return 1 ;; esac
@@ -323,6 +342,7 @@ full_height_ok() {
 
 PICTURE=""; SRC_FULL=0,62,800,354; SRC_WINDOW=120,80,560,342; ONLY_OFF_SCREEN=0; HIDE_UNMAPPED=1; EXTRA=""; CLUSTER_PICTURE=1; TURNS=17
 CARPLAY=1; CARPLAY_PICTURE=""; FULL_HEIGHT=354
+CARPLAY_CLUSTER_FPS=15; CARPLAY_MAIN_FPS=25       # version 7; a config of an older package has no such lines
 [ -r "$D/config" ] && . "$D/config"
 
 if [ "$1" = "--status" ]; then
@@ -357,6 +377,15 @@ if [ "$1" = "--status" ]; then
            else say "  CarPlay: CARPLAY=1, but CLUSTER_PICTURE=$CLUSTER_PICTURE - nothing is drawn on the cluster, the CarPlay service stays stock"; fi ;;
         *) say "  CarPlay: CARPLAY=$CARPLAY is not 0 or 1 - taken as 0" ;;
     esac
+    if [ "$CARPLAY" = 1 ] && [ "$CLUSTER_PICTURE" = 1 ]; then
+        if fps_ok "$CARPLAY_CLUSTER_FPS"; then st_c=$CARPLAY_CLUSTER_FPS; else st_c="\"$CARPLAY_CLUSTER_FPS\" (not a number 1...60: 15 is used)"; fi
+        grep -q '^CARPLAY_CLUSTER_FPS=' "$D/config" 2>/dev/null || st_c="$st_c (the line is not in the config: the default)"
+        if [ "$CARPLAY_MAIN_FPS" = 0 ]; then st_m="0 (as the receiver tells it: 30)"
+        elif fps_ok "$CARPLAY_MAIN_FPS"; then st_m=$CARPLAY_MAIN_FPS
+        else st_m="\"$CARPLAY_MAIN_FPS\" (not 0 or a number 1...60: 25 is used)"; fi
+        grep -q '^CARPLAY_MAIN_FPS=' "$D/config" 2>/dev/null || st_m="$st_m (the line is not in the config: the default)"
+        say "  CarPlay pictures a second at most, as the iPhone is told: the cluster CARPLAY_CLUSTER_FPS=$st_c, the main screen CARPLAY_MAIN_FPS=$st_m"
+    fi
     if [ -f "$CPSHARED" ] && grep -qF "$CPLIB" "$CPSHARED"; then cp_t="in it"; else cp_t="NOT in it"; fi
     say "  CarPlay library: our part $CPPART: $(present "$CPPART"); the shared drop-in $CPSHARED: $(present "$CPSHARED"), our library $cp_t; in $T for the CarPlay service: \"$(cat "$CPSWITCH" 2>/dev/null)\""
     say "  CarPlay decoder: unit $SYSD/$CPDECUNIT: $(present "$SYSD/$CPDECUNIT"), enabled: $(present "$WANTSDIR/$CPDECUNIT"); files: $(present "$D/libnacu06cpalt.so") / $(present "$D/nacu06-cpdec")"
@@ -437,11 +466,20 @@ else
     if [ "$CP_ON" = 1 ]; then
         CP_WORDS=""
         if [ -n "$CARPLAY_PICTURE" ]; then
-            if cp_words_ok "$CARPLAY_PICTURE"; then CP_WORDS=$CARPLAY_PICTURE
+            if cp_words_ok "$CARPLAY_PICTURE"; then
+                cp_nofps "$CARPLAY_PICTURE"
+                [ "$CP_FPSWORD" = 1 ] && say "fps in CARPLAY_PICTURE is not used (since version 7 of feature-apply.sh) - the cluster's pictures a second are CARPLAY_CLUSTER_FPS"
             else fail "CARPLAY_PICTURE in $D/config is not words name=number with the names: $CP_NAMES - the part of SRC_FULL is used"; fi
         fi
         [ -n "$CP_WORDS" ] || CP_WORDS=$(cp_src "$SRC_FULL")
-        tmp_put "on${CP_WORDS:+ $CP_WORDS}" "$CPSWITCH"     # before the CarPlay service can start
+        # the pictures a second as the iPhone is told: the cluster's always, the main screen's unless it is 0
+        if fps_ok "$CARPLAY_CLUSTER_FPS"; then CP_CF=$CARPLAY_CLUSTER_FPS
+        else CP_CF=15; fail "CARPLAY_CLUSTER_FPS in $D/config must be a number 1...60 (it is \"$CARPLAY_CLUSTER_FPS\") - 15 is used"; fi
+        CP_MF=""
+        if [ "$CARPLAY_MAIN_FPS" = 0 ]; then :          # the main screen as the receiver tells it (30)
+        elif fps_ok "$CARPLAY_MAIN_FPS"; then CP_MF=$CARPLAY_MAIN_FPS
+        else CP_MF=25; fail "CARPLAY_MAIN_FPS in $D/config must be 0 or a number 1...60 (it is \"$CARPLAY_MAIN_FPS\") - 25 is used"; fi
+        tmp_put "on${CP_WORDS:+ $CP_WORDS} fps=$CP_CF${CP_MF:+ mfps=$CP_MF}" "$CPSWITCH"     # before the CarPlay service can start
         cppart_on
     else
         rm -f "$CPSWITCH"
