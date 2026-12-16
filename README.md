@@ -90,8 +90,8 @@ sh uninstall-all.sh
 ## KNOWN ISSUES
 
 - **06:** CarPlay still needs some love (hate it) — really laggy stuff.
+- **06:** No wireless AA/CP dongles for you (so far)!
 - **08:** does not show full screen for CityPark.
-- **09:** on a Peugeot 508 (R8), sometimes causes icons to disappear. Probably because of NAC Wave 3 unit installed, but it requires additional confirmation.
 
 ## Important
 
