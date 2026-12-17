@@ -109,3 +109,15 @@ sh uninstall-all.sh
 - use in paid products or services.
 
 Some files in `payload` (QML, theme images) are modified copies of the NAC's factory files. Rights to the factory material belong to their owners and are not covered by this licence.
+
+## Support the project
+
+If you liked the project and want to buy me a beer, please don't be shy. I love beer!
+
+| Network | Coins | Address |
+|---|---|---|
+| Tron (TRC-20) | USDT, TRX | `TP7sgJegDReKGSPYKF72ztiVpGvZEUXRNj` |
+| BNB Smart Chain (BEP-20) | USDT, BNB | `0x23eb89728fdB3bf8B80C66c402F3ad97aBa181Bf` |
+| TON | USDT, TON | `UQA0nUHArw2a_rL9Xt3Bhojz2Ih6jcrA6AlpqiLpF97X9Ruh` |
+
+**Choose one network and send only via that network.** Funds sent via a different network will be lost (but you already know that, don't you).
