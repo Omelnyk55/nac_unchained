@@ -1,7 +1,9 @@
 #!/bin/sh
 # ============================================================================
 # NAC UNCHAINED - 04 Cluster navigation from the phone - feature-apply.sh
-# (version 5, 22.11: switching off on a NAC without the framework - an
+# (version 6, 18.12: the navigation libraries of NAC 44.06.44.22 are known too -
+# libnacu04nomap.so 2 knows their signal numbers;
+# version 5, 22.11: switching off on a NAC without the framework - an
 # uninstall when nothing is installed - is no failure any more;
 # version 4, 21.11: the frame tap goes into the Android Auto service through
 # the shared LD_PRELOAD list of the framework instead of a drop-in of its own -
@@ -24,7 +26,8 @@
 #                  loads libnacu04nomap.so (no "Area not mapped" on the cluster
 #                  while our map is there). Only with HIDE_UNMAPPED=1 in the
 #                  config and only when the two navigation libraries are the
-#                  known ones (md5, NAC 44.07.33.32); otherwise it is removed
+#                  known ones (md5 pairs, NAC 44.07.33.32 or 44.06.44.22);
+#                  otherwise it is removed
 #                  and the navigation stays stock.
 #  - DISABLED: a file named DISABLED in this folder -> stops the program and
 #              removes those files and our part (a folder only if this feature
@@ -60,8 +63,9 @@ NAVDROP=$NAVDROPDIR/nacu04-nomap.conf
 MADE_NAVDIR=$D/made-navdropin-dir  # ... and navapp.service.d (the stock NAC has it)
 NAV_AFW=$R/usr/lib/ovip/AppFwk/Domains/libAfwNavExport.so.1.0.0
 NAV_LOGIC=$R/usr/lib/ovip/Nav/libNavigationAppLogicLib.so.1.0.0
-MD5_AFW=17660b0deb6e9508039bb94ce841ec92       # NAC 44.07.33.32: the hook was made
-MD5_LOGIC=466f047bce460465b91eb0a34a732bd7     # and tested for exactly these two
+# the pairs "libAfwNavExport:libNavigationAppLogicLib" the hook was made for: NAC 44.07.33.32 (made and
+# tested there) and 44.06.44.22 (other numbers of the signals - libnacu04nomap.so 2 has both - the same code)
+NAV_MD5S="17660b0deb6e9508039bb94ce841ec92:466f047bce460465b91eb0a34a732bd7 05126425ceeee826524617b7554b2f73:e940611bc8a16904625422ebfbdbeb7f"
 NAV_OK=$D/nomap-verified           # "ls -l" of the two libraries when their md5 was right
 FLAG=$R/tmp/nacu04-nomap
 changed=0; FAILS=0
@@ -81,8 +85,10 @@ nav_known() {  # are the navigation libraries the ones the hook was made for?
     sig=$(ls -l "$NAV_AFW" "$NAV_LOGIC" 2>/dev/null)
     # checked before and neither size nor time changed since: no md5 of 13 MB at every boot
     [ -f "$NAV_OK" ] && [ "$(cat "$NAV_OK" 2>/dev/null)" = "$sig" ] && return 0
-    [ "$(md5sum "$NAV_AFW" 2>/dev/null | cut -c1-32)" = "$MD5_AFW" ] || return 1
-    [ "$(md5sum "$NAV_LOGIC" 2>/dev/null | cut -c1-32)" = "$MD5_LOGIC" ] || return 1
+    case " $NAV_MD5S " in
+        *" $(md5sum "$NAV_AFW" 2>/dev/null | cut -c1-32):$(md5sum "$NAV_LOGIC" 2>/dev/null | cut -c1-32) "*) ;;
+        *) return 1 ;;
+    esac
     echo "$sig" > "$NAV_OK" 2>/dev/null
     return 0
 }
@@ -210,7 +216,7 @@ else
             [ -d "$NAVDROPDIR" ] && put "$D/nacu04-nomap.conf" "$NAVDROP" 644
         else
             nomap_off
-            fail "the navigation libraries are not the ones of NAC 44.07.33.32 - \"Area not mapped\" stays as stock (HIDE_UNMAPPED=0 in the config ends this message)"
+            fail "the navigation libraries are not known ones (NAC 44.07.33.32 or 44.06.44.22) - \"Area not mapped\" stays as stock (HIDE_UNMAPPED=0 in the config ends this message)"
         fi
     else
         nomap_off

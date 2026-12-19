@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 03 True fullscreen - feature-apply.sh (version 3.11)
+# NAC UNCHAINED - 03 True fullscreen - feature-apply.sh (version 3.12, 18.12:
+# the patch places of firmware 44.06.44.22 too - each file's row by its size)
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo according to ./config
 #     sh feature-apply.sh --status   only report, change nothing
@@ -90,6 +91,25 @@ CPHL_ORIG=bd06652e40291c26467e8f513e542d6f; CPHL_NEW=ddd85faa476a756b5a311e76cac
 # HMIAdaptor::initialize: movne r6, #640 / add r1, r5, r6 / mov r0, r6, asr #1 / rsb r0, r0, #0
 # (stock: movne r6, #80 / rsb r1, r6, r5 / moveq r0, r6 / movne r0, #40) -> x = 0, 1920 px
 CPHL_SITES='146208:\240\157\240\023:\120\140\240\023 146212:\006\020\205\340:\005\020\146\340 146220:\306\000\240\341:\006\000\240\001 146224:\000\000\140\342:\050\000\240\023'
+# firmware 44.06.44.22 (18.12): the same original and new instructions at other places of files of
+# other sizes - each file's row is chosen by its size; bin_state checks size and window again, so a
+# file of neither size stays "other". libCarPlayHMILib is the same there, and so is the window of
+# libCarPlayAL's first place (only W2 and W3 hold a branch whose distance changed).
+if [ "$(wc -c < "$AAP" 2>/dev/null | tr -d ' ')" = 758012 ]; then
+    AAP_SIZE=758012; AAP_WIN=454720
+    AAP_SITES='454732:\104\236\146\342:\036\236\146\342 454736:\170\176\147\342:\062\176\147\342'
+fi
+if [ "$(wc -c < "$HMIL" 2>/dev/null | tr -d ' ')" = 518808 ]; then
+    HMIL_SIZE=518808; HMIL_WIN=235720
+    HMIL_SITES='235732:\007\160\240\341:\002\160\207\340'
+fi
+if [ "$(wc -c < "$CPAL" 2>/dev/null | tr -d ' ')" = 1374060 ]; then
+    CPAL_SIZE=1374060
+    CPAL_W2=612508; CPAL_O2=bb6b4fa8fa24b9673fbdf347f0bde8dc; CPAL_N2=06a0fd4184375212fdec7c0f115a8ee3
+    CPAL_S2='612520:\111\217\240\343:\267\200\240\343'
+    CPAL_W3=615732; CPAL_O3=c9473527f57b887c25008017d9cb5bf0; CPAL_N3=52eb87edbf1dc82df55256616147721a
+    CPAL_S3='615744:\365\200\240\343:\231\200\240\343'
+fi
 CPMARK=$D/carplay-on           # "the CarPlay part is applied" - read by the watcher at its start
 
 # version 2 / early version 3 leftovers (undone line by line, always)
@@ -164,7 +184,7 @@ bin_apply() {   # WANT FILE SIZE WIN ORIG NEW SITES [WHAT]
                 if bin_write "$2" "$7" new "$4" "$6"; then say "patched $2${8:+ ($8)} (reboot to apply)"
                 else fail "patching $2${8:+ ($8)} failed - file unchanged"; return 1; fi ;;
             missing) fail "$2 not found"; return 1 ;;
-            *) fail "$2${8:+ ($8)}: the code at our place is not the known 44.07.33.32 original (other firmware, or another change there) - not patched"; return 1 ;;
+            *) fail "$2${8:+ ($8)}: the code at our place is not a known original (firmware 44.07.33.32 or 44.06.44.22; other firmware, or another change there) - not patched"; return 1 ;;
         esac
     elif [ "$st" = patched ]; then
         root_rw
@@ -198,7 +218,7 @@ cp_apply_all() {   # WANT: 1 = all 4 places patched, else none; non-zero = CarPl
     case "$(cp_state)" in
         patched) return 0 ;;
         other|missing)
-            fail "CarPlay libraries ($(cp_parts)): not the known 44.07.33.32 original at our places (other firmware, or another change there) - CarPlay stays stock"
+            fail "CarPlay libraries ($(cp_parts)): not a known original at our places (firmware 44.07.33.32 or 44.06.44.22; other firmware, or another change there) - CarPlay stays stock"
             cp_undo; return 1 ;;
     esac
     # original, or mixed (an earlier run stopped half-way): patch what is still original

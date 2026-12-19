@@ -1,6 +1,8 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - apply.sh (version 1.0.4, 16.12: the picture
+# NAC UNCHAINED - 09 Themes Menus - apply.sh (version 1.0.5, 18.12: the stock
+# theme module of firmware 44.06.44.22 is known too - stock.md5 lists one a
+# firmware, the module and its copy must both be the one of this NAC; version 1.0.4, 16.12: the picture
 # trees an update leaves behind are no longer deleted here, before the mounts - on
 # the bench that took 6.7 s at the first boot after an update and a stock program
 # started before our mounts; confirm.sh deletes them after the boot is confirmed.
@@ -180,7 +182,11 @@ if [ -n "$p" ]; then
     record "too late (interface master running) - stock"
     exit 0
 fi
-want_p=$(listed "$D/stock.md5" libUniversePlugin_Pixel.so)
+# the stock theme module: one of stock.md5 (one a firmware) - want_p is the one of this NAC, or empty
+want_p=; got_p=$(md5 "$PLUGIN")
+for s in $(grep " libUniversePlugin_Pixel.so\$" "$D/stock.md5" 2>/dev/null | cut -c1-32); do
+    [ "$s" = "$got_p" ] && want_p=$s
+done
 want_q=$(listed "$D/stock.md5" SETTINGS_0013SkinLogic.qml)
 want_w=$(listed "$D/payload.md5" nacu09-pixelwrap.so)
 want_o=$(listed "$D/payload.md5" SETTINGS_0013SkinLogic.qml)
@@ -188,7 +194,7 @@ want_s=$(listed "$D/themes09-check.md5" "stock/ambiance_1/$PROBE")
 want_7=$(listed "$D/themes09-check.md5" "images/ambiance_7/$PROBE")
 want_8=$(listed "$D/themes09-check.md5" "images/ambiance_8/$PROBE")
 fail=
-[ -n "$want_p" ] && [ "$(md5 "$PLUGIN")" = "$want_p" ] || fail="$fail stock-module"
+[ -n "$want_p" ] || fail="$fail stock-module"
 [ -n "$want_q" ] && [ "$(md5 "$QML")" = "$want_q" ] || fail="$fail stock-menu-QML"
 [ -n "$want_s" ] && [ "$(md5 "$IMAGES/ambiance_1/$PROBE")" = "$want_s" ] || fail="$fail stock-pictures"
 { [ -e "$IMAGES/ambiance_7" ] || [ -e "$IMAGES/ambiance_8" ]; } && fail="$fail stock-has-ambiance_7-or-8"

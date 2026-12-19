@@ -1,11 +1,11 @@
 19457c7b5a954942b043f8e5829fbe5b  feature-apply.sh
-d80fbf552e175b78bc382d1a11c3b604  apply.sh
+01c4f6b84a369412751fab240347e798  apply.sh
 45621ddd045f05eb98248db38396ba75  selfcheck.sh
 79ab4fdb14b6062c49e50f932e7b8b25  confirm.sh
 df4e1bdabb0161aeb2cad5296bac11c3  nacu09-themes.service
 04552d979a24f1873119fd7ced990ccf  nacu09-confirm.service
 ad125188d712f69584d4a8d34025b7b7  SETTINGS_0013SkinLogic.qml
-f05d89ceebb6b8a3b1bc623c5d7dbcd6  stock.md5
+8a13ea080f07ea595ddd286860e31f45  stock.md5
 b1b18048566e0c0e5aeb4e642dc688f5  themes09-check.md5
 1f5ed829a7be3efab8c3842532953ffd  nacu09-pixelwrap.so
 6cffe0c8d56a83ae17b881e0ebc947dc  nacu09-nscall.so

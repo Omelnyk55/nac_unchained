@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 05 Speed and touch - feature-apply.sh (version 3: + Android
+# NAC UNCHAINED - 05 Speed and touch - feature-apply.sh (version 3.1, 18.12: the
+# Android Auto library of firmware 44.06.44.22 too; version 3: + Android
 # Auto at 60; version 2: the mode from ls -l - the NAC has no stat)
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo according to ./config
@@ -63,6 +64,15 @@ AAL_OFF=894916                              # 0xda7c4: the byte of "mov r1, #1" 
 AAL_WIN=894900                              # 32 bytes from here: the signature of that place
 AAL_WIN_STOCK=4684d52cf7cab6a4121e647b600f8bb5
 AAL_WIN_OURS=a21444b91c97e0aecc524f221de89249
+# firmware 44.06.44.22 (18.12): another build of the library, 4552 bytes smaller - the same instruction
+# 4100 bytes earlier; its row is chosen by the file's size (aal_state checks size and window again)
+if [ "$(wc -c < "$AAL" 2>/dev/null | tr -d ' ')" = 1609752 ]; then
+    AAL_SIZE=1609752
+    AAL_OFF=890816                          # 0xd97c0
+    AAL_WIN=890800
+    AAL_WIN_STOCK=5b72f83ac1bec92a26a6e143a51ba3ca
+    AAL_WIN_OURS=7d24a3dcd350e87ffbb0e23b9c3c8194
+fi
 MOUNTS=$R/proc/mounts
 
 FULL_FRAME_RATE=1; FAST_TOUCH=1; HOLD_FRAMES=0; AA_60FPS=1

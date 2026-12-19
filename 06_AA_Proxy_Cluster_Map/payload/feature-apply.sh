@@ -1,6 +1,8 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 7, 16.12:
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 8, 18.12:
+# the navigation libraries and the CarPlay receiver of firmware 44.06.44.22 are
+# known too - the same functions for our libraries; version 7, 16.12:
 # CARPLAY_CLUSTER_FPS and CARPLAY_MAIN_FPS of the config - the pictures a second
 # of the cluster and of the main screen as the iPhone is told; version 6, 13.12:
 # FULL_HEIGHT of the config in the --status report, nothing else; version 5, 04.12:
@@ -41,11 +43,12 @@
 #        picture is there; HIDE_UNMAPPED=1 in the config) and libnacu06nav.so
 #        (the phone's maneuvers on the cluster's own navigation widget; TURNS=15
 #        or 17) - each only when its setting asks for it, and only when the two
-#        navigation libraries are the known ones (md5, NAC 44.07.33.32);
+#        navigation libraries are a known pair (md5, NAC 44.07.33.32 or
+#        44.06.44.22);
 #        with neither it is removed and the navigation stays stock.
 #      CarPlay (CARPLAY=1 in the config, the default; only with
 #      CLUSTER_PICTURE=1 and only when the CarPlay receiver is the known one -
-#      md5 of /usr/lib/cinemo/libNmeCarPlay.so, NAC 44.07.33.32):
+#      md5 of /usr/lib/cinemo/libNmeCarPlay.so, NAC 44.07.33.32 or 44.06.44.22):
 #        /tmp/nacu06-cpalt      "on WORDS fps=N mfps=M": what our library in
 #                               the CarPlay service reads when that service
 #                               starts (WORDS: CARPLAY_PICTURE of the config
@@ -104,7 +107,9 @@ CPPART=$D/preload/$CPUNIT
 CPLIB=/opt/nac-unchained/features/$ID/libnacu06cpalt.so     # as the CarPlay service sees it
 CPDECUNIT=nacu06-cpdecoder.service
 CP_RECV=$R/usr/lib/cinemo/libNmeCarPlay.so
-MD5_RECV=f944a481571ccb373f229974fb779cc0      # NAC 44.07.33.32: the library was made and tested for exactly this one
+# the receivers our library was made for: NAC 44.07.33.32 (made and tested there) and 44.06.44.22 (only
+# 7 bytes of Cinemo's version text differ: the 26 functions it uses are the same bytes at the same places)
+MD5S_RECV="f944a481571ccb373f229974fb779cc0 e57a4f9d929fcae6952f7523e10549dc"
 CP_OK=$D/carplay-verified                  # "ls -l" of the receiver when its md5 was right
 CPSWITCH=$T/nacu06-cpalt                   # what our library in the CarPlay service reads at its start
 CP_NAMES="w h pw ph sx sy sw sh fps"          # fps: taken, but not used since version 7 (CARPLAY_CLUSTER_FPS)
@@ -115,8 +120,9 @@ NAVDROP=$NAVDROPDIR/nacu06-nomap.conf
 MADE_NAVDIR=$D/made-navdropin-dir          # ... and navapp.service.d (the stock NAC has it)
 NAV_AFW=$R/usr/lib/ovip/AppFwk/Domains/libAfwNavExport.so.1.0.0
 NAV_LOGIC=$R/usr/lib/ovip/Nav/libNavigationAppLogicLib.so.1.0.0
-MD5_AFW=17660b0deb6e9508039bb94ce841ec92       # NAC 44.07.33.32: the hook was made
-MD5_LOGIC=466f047bce460465b91eb0a34a732bd7     # and tested for exactly these two
+# the pairs "libAfwNavExport:libNavigationAppLogicLib" the hooks were made for: NAC 44.07.33.32 (made and
+# tested there) and 44.06.44.22 (other numbers of the signals - libnacu06nomap.so has both - the same logic)
+NAV_MD5S="17660b0deb6e9508039bb94ce841ec92:466f047bce460465b91eb0a34a732bd7 05126425ceeee826524617b7554b2f73:e940611bc8a16904625422ebfbdbeb7f"
 NAV_OK=$D/nomap-verified                   # "ls -l" of the two libraries when their md5 was right
 NAVMADE=$D/navapp-dropin.made              # the text of our drop-in for the navigation, as written last
 NOMAPLIB=/opt/nac-unchained/features/$ID/libnacu06nomap.so   # as the navigation sees them
@@ -184,8 +190,10 @@ nav_known() {  # are the navigation libraries the ones the hook was made for?
     sig=$(ls -l "$NAV_AFW" "$NAV_LOGIC" 2>/dev/null)
     # checked before and neither size nor time changed since: no md5 of 13 MB at every boot
     [ -f "$NAV_OK" ] && [ "$(cat "$NAV_OK" 2>/dev/null)" = "$sig" ] && return 0
-    [ "$(md5sum "$NAV_AFW" 2>/dev/null | cut -c1-32)" = "$MD5_AFW" ] || return 1
-    [ "$(md5sum "$NAV_LOGIC" 2>/dev/null | cut -c1-32)" = "$MD5_LOGIC" ] || return 1
+    case " $NAV_MD5S " in
+        *" $(md5sum "$NAV_AFW" 2>/dev/null | cut -c1-32):$(md5sum "$NAV_LOGIC" 2>/dev/null | cut -c1-32) "*) ;;
+        *) return 1 ;;
+    esac
     echo "$sig" > "$NAV_OK" 2>/dev/null
     return 0
 }
@@ -195,7 +203,10 @@ cp_known() {   # is the CarPlay receiver the one our library was made for (and i
     cp_sig=$(ls -l "$CP_RECV" 2>/dev/null)
     # checked before and neither size nor time changed since: no md5 at every boot
     [ -f "$CP_OK" ] && [ "$(cat "$CP_OK" 2>/dev/null)" = "$cp_sig" ] && return 0
-    [ "$(md5sum "$CP_RECV" 2>/dev/null | cut -c1-32)" = "$MD5_RECV" ] || return 1
+    case " $MD5S_RECV " in
+        *" $(md5sum "$CP_RECV" 2>/dev/null | cut -c1-32) "*) ;;
+        *) return 1 ;;
+    esac
     echo "$cp_sig" > "$CP_OK" 2>/dev/null
     return 0
 }
@@ -275,7 +286,7 @@ navdrop_on() {  # navdrop_on <libraries, as the navigation sees them>: our drop-
 #                                        while our picture is drawn there
 #   libnacu06nav.so   (TURNS=15 or 17)   the phone's maneuvers on the cluster's
 #                                        own navigation widget
-# Only for the navigation libraries of NAC 44.07.33.32. Removed again by
+# Only for the navigation libraries of NAC 44.07.33.32 and 44.06.44.22. Removed again by
 # uninstall.sh / DISABLED / the settings. Takes effect when the navigation
 # starts (reboot). A library that is missing is only skipped by the loader.
 [Service]
@@ -439,7 +450,7 @@ else
             if [ "$CLUSTER_PICTURE" != 1 ]; then :      # the link alone / decoded but not drawn: no maneuvers either
             elif [ ! -f "$D/libnacu06nav.so" ]; then fail "$D/libnacu06nav.so is missing - run install.sh again (no maneuvers on the cluster until then)"
             elif nav_known; then TURNS_ON=$TURNS
-            else fail "the navigation libraries are not the ones of NAC 44.07.33.32 - no maneuvers on the cluster (TURNS=0 in the config ends this message)"
+            else fail "the navigation libraries are not known ones (NAC 44.07.33.32 or 44.06.44.22) - no maneuvers on the cluster (TURNS=0 in the config ends this message)"
             fi ;;
         *) fail "TURNS in $D/config must be 0, 15 or 17 (it is \"$TURNS\") - no maneuvers on the cluster" ;;
     esac
@@ -459,7 +470,7 @@ else
             elif [ ! -f "$D/libnacu06cpalt.so" ] || [ ! -f "$D/nacu06-cpdec" ] || [ ! -f "$D/$CPDECUNIT" ]; then
                 fail "$D/libnacu06cpalt.so, nacu06-cpdec or $CPDECUNIT is missing - run install.sh again (no CarPlay map on the cluster until then)"
             elif cp_known; then CP_ON=1
-            else fail "the CarPlay receiver is not the one of NAC 44.07.33.32 - no CarPlay map on the cluster, the CarPlay service stays stock (CARPLAY=0 in the config ends this message)"
+            else fail "the CarPlay receiver is not a known one (NAC 44.07.33.32 or 44.06.44.22) - no CarPlay map on the cluster, the CarPlay service stays stock (CARPLAY=0 in the config ends this message)"
             fi ;;
         *) fail "CARPLAY in $D/config must be 0 or 1 (it is \"$CARPLAY\") - no CarPlay map on the cluster" ;;
     esac
@@ -518,7 +529,7 @@ else
     NAVLIBS=""
     if [ "$DRAWN" = 1 ] && [ "$HIDE_UNMAPPED" = 1 ] && [ -f "$D/libnacu06nomap.so" ]; then
         if nav_known; then NAVLIBS=$NOMAPLIB
-        else fail "the navigation libraries are not the ones of NAC 44.07.33.32 - \"Area not mapped\" stays as stock (HIDE_UNMAPPED=0 in the config ends this message)"
+        else fail "the navigation libraries are not known ones (NAC 44.07.33.32 or 44.06.44.22) - \"Area not mapped\" stays as stock (HIDE_UNMAPPED=0 in the config ends this message)"
         fi
     fi
     [ "$TURNS_ON" != 0 ] && NAVLIBS="$NAVLIBS${NAVLIBS:+ }$NAVLIB"

@@ -12,7 +12,7 @@
 #     sh 02_Wireless_AA_CarPlay/check-clean.sh
 # - files: our library in the shared LD_PRELOAD list of the Android Auto
 #   service, the stock unit of that service and its stock restrict.conf (md5
-#   against the 44.07.33.32 dump), our unit and its link, the feature folder,
+#   against the 44.07.33.32 dump; the same in 44.06.44.22), our unit and its link, the feature folder,
 #   test drop-ins of wl-try.sh and usbrec.sh (Android Auto service) and of
 #   aabt-try.sh (Bluetooth service) in /run, any file with our names in /bin
 #   /sbin /lib /usr /etc /opt /var /home/root; the stock firewall rules folder

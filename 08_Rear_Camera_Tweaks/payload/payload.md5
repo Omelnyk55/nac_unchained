@@ -1,8 +1,10 @@
-4687aca90e192e68973336d8679341b6  feature-apply.sh
-4e1d1f0538dc1057424bc6289d2c8220  camera-boot.sh
+65f82670214301017bd1bafb97b75964  feature-apply.sh
+561a8f1fd3023e20ac18622b5855799e  camera-boot.sh
 d333dff1af69caec194a7ea2ba959d23  nacu08-camera.service
 ed68739482c9550e4bbdfbaafa90b9ed  nacu08-guard.service
 40642dbb0c6ff0733cdcda3159752b34  config
 085f89ffb9cf7feb329f57d7eda8fb54  DRIVE_0158SkinLogic.qml
 658fbb6f199d691104922bb3f313525b  stock.md5
+4ff161169376997ed90a2e5607d8add2  DRIVE_0158SkinLogic-44.06.44.22.qml
+7bb275499a0c5031ecceda5d9bd77abd  stock-44.06.44.22.md5
 e8505b27a2aab3d59af934efae4d68ed  libnacu08cam.so

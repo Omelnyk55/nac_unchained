@@ -1,12 +1,21 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - install several features in one go (version 3, 13.12: a
-# feature's own question is asked here; version 2, 22.11: a dialog)
+# NAC UNCHAINED - install several features in one go (version 4, 18.12: which
+# firmware the NAC runs is shown and the yes is asked for it; version 3, 13.12:
+# a feature's own question is asked here; version 2, 22.11: a dialog)
 #     sh install-all.sh            shows every feature in this folder - its name,
 #                                  what it does, whether it is installed - and
 #                                  asks which to install
-#     sh install-all.sh 01 03      installs these without asking (any combination,
-#                                  any order)
+#     sh install-all.sh 01 03      installs these (any combination, any order);
+#                                  asks only the yes for the firmware
+# Before anything is installed the script shows which firmware the NAC runs: the
+# name in /etc/os-release and the version recognised by the files
+# (_framework/fw-detect.sh), whether the features are tried on a live NAC with
+# it, which of the chosen ones are made for it (FIRMWARE= in about.txt) - and
+# asks: Install these on firmware ...? [y/N]. Nothing is installed without y.
+# The version that got the yes goes to every installer in NACU_FW_OK: an
+# installer does not ask again, but installs nothing when the NAC's files say
+# another version.
 # Each feature is installed by its own install.sh, exactly as when it is run
 # alone (features do not depend on each other). The installers are told not to
 # ask for a reboot and get no input at all, so none of them can stop the next
@@ -29,14 +38,18 @@
 # Exit code: 0 when every installer that ran succeeded (also when nothing was
 # chosen), 1 otherwise.
 # NACU_ROOT is only for tests on a PC (empty on the NAC); there the reboot
-# question is asked only with NACU_ASK_REBOOT=1 and the features' own
-# questions only with NACU_ASK_FEATURES=1.
+# question is asked only with NACU_ASK_REBOOT=1, the features' own questions
+# only with NACU_ASK_FEATURES=1 and the yes for the firmware with numbers on the
+# command line only with NACU_ASK_FW=1.
 # ============================================================================
 HERE=$(cd "$(dirname "$0")" && pwd)
 R=${NACU_ROOT:-}
 BASE=$R/opt/nac-unchained
 say() { echo "[NAC UNCHAINED] $*"; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
+[ -f "$HERE/_framework/fw-detect.sh" ] ||
+    { echo "[NAC UNCHAINED] ERROR: _framework/fw-detect.sh not found - copy the whole NAC_UNCHAINED folder" >&2; exit 1; }
+. "$HERE/_framework/fw-detect.sh"
 
 has() {        # WORD LIST -> is WORD one of the words of LIST
     [ -n "$1" ] || return 1
@@ -197,11 +210,16 @@ if [ $# -eq 0 ]; then
     echo
     say "To install:"
     for n in $SEL; do printf '  %s  %s\n' "$n" "$(name_of "$n")"; done
-    ask "[NAC UNCHAINED] Install these? [y/N] "
+    echo
+    fw_detect
+    fw_show
+    fw_made "$HERE" $SEL
+    ask "[NAC UNCHAINED] Install these on $(fw_text)? [y/N] "
     case "$ANSWER" in [yY]*) ;; *) say "nothing installed"; exit 0 ;; esac
     set -- $SEL
 else
-    # numbers on the command line: no questions. "1" means "01"; two alternatives together are refused
+    # numbers on the command line: no questions but the yes for the firmware. "1" means "01";
+    # two alternatives together are refused
     args=""
     for n in "$@"; do
         case "$n" in [0-9]) n=0$n ;; esac
@@ -217,7 +235,16 @@ else
             exit 1
         fi
     done
+    fw_confirm "$*" "$HERE" $(for n in "$@"; do has "$n" "$ALL" && printf '%s ' "$n"; done)
+    case $? in
+        0) ;;
+        1) exit 0 ;;        # no: nothing installed, as in the dialog
+        *) exit 1 ;;
+    esac
 fi
+# the version that got the yes: the installers check it against the NAC's files and do not ask again
+NACU_FW_OK=$FW_VERSION
+export NACU_FW_OK
 
 # the features' own questions: all of them before the first installer runs
 ANSWERS=""

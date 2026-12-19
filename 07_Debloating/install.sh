@@ -44,6 +44,12 @@ die() { echo "[NAC UNCHAINED/07] ERROR: $*" >&2; exit 1; }
     die "payload/ (with dlt-levels.sh and bin/top) not found next to install.sh"
 [ -f "$ROOT/_framework/install-framework.sh" ] || die "_framework/ not found - copy the whole NAC_UNCHAINED folder"
 
+# which firmware this NAC runs: shown, and the yes asked (run by install-all.sh: only checked against
+# the version that got the yes there) - _framework/fw-detect.sh. Nothing is written before this.
+[ -f "$ROOT/_framework/fw-detect.sh" ] || die "_framework/fw-detect.sh not found - copy the whole current NAC_UNCHAINED folder"
+. "$ROOT/_framework/fw-detect.sh"
+fw_confirm 07 "$ROOT" 07 || exit 1
+
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
 mkdir -p "$FEAT/bin" || die "cannot make $FEAT"

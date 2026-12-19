@@ -152,6 +152,12 @@ for td in "$R/run/systemd/system/oip-pi-dipo.service.d/zzz-nacu06-cpalt.conf" "$
     exit 1
 done
 
+# which firmware this NAC runs: shown, and the yes asked (run by install-all.sh: only checked against
+# the version that got the yes there) - _framework/fw-detect.sh. Nothing is written before this.
+[ -f "$ROOT/_framework/fw-detect.sh" ] || die "_framework/fw-detect.sh not found - copy the whole current NAC_UNCHAINED folder"
+. "$ROOT/_framework/fw-detect.sh"
+fw_confirm 06 "$ROOT" 06 || exit 1
+
 # Which base becomes the config: the one named on the command line; else the answer install-all.sh
 # hands over; else the question here (with a terminal; NACU06_ASK_BASE=1: without one too, for the
 # tests); else none - the installed config stays (the first time: the package's config = Base-Cirocco)

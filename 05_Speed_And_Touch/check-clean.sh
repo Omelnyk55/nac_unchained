@@ -1,12 +1,13 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 05 Speed and touch - check-clean.sh (version 2, 19.11: + Android Auto library)
+# NAC UNCHAINED - 05 Speed and touch - check-clean.sh (version 2.1, 18.12: + the library of 44.06.44.22;
+# version 2, 19.11: + Android Auto library)
 # READ-ONLY: does feature 05 leave anything on this NAC? Run as root after
 # uninstall.sh and a reboot (or any time - it only reports):
 #     sh 05_Speed_And_Touch/check-clean.sh
 # - files: the frame-rate script and the Android Auto library
 #   /usr/lib/ovip/Android/libAndroidAutoAppLogic.so (md5 against the
-#   44.07.33.32 dump; mode, owner and time against the emergency copies; the
+#   44.07.33.32 dump or, chosen by its size, the 44.06.44.22 one; mode, owner and time against the emergency copies; the
 #   try of try-aa60.sh not mounted over the library), our udev
 #   rule, our unit, its link, the wants folder our install makes (the stock
 #   NAC has none), the feature folder; the stock files next to them (touch
@@ -34,6 +35,11 @@ COMP_MD5=69c9b10f5c8957d59054a68089662029
 AAL=/usr/lib/ovip/Android/libAndroidAutoAppLogic.so
 AAL_MD5=7d58bf4557046071c997f7b7049a365a            # stock, 44.07.33.32 dump (Android Auto asks for 30)
 AAL_MD5_60=a3a66286000d863abdcde6b86b2c68bf         # with our byte (60)
+AAL_FW=44.07.33.32
+# firmware 44.06.44.22 (18.12): another build of the library (4552 bytes smaller) - its pair, by the size
+if [ "$(wc -c < "$AAL" 2>/dev/null | tr -d ' ')" = 1609752 ]; then
+    AAL_MD5=514a33d4f99e2226fa27c6d770d22ebd; AAL_MD5_60=6815ea90d6e014ba4fc7b248b5176d25; AAL_FW=44.06.44.22
+fi
 SYSD=/etc/systemd/system
 WANTS_DIR=$SYSD/wayland.service.wants
 BKP=/opt/nac-unchained/backup/05-speed-touch
@@ -83,12 +89,12 @@ if grep -q " $AAL " /proc/mounts 2>/dev/null; then
 fi
 m=$(md5 "$AAL")
 if [ "$m" = "$AAL_MD5" ]; then
-    ok "$AAL = stock (md5 as in the 44.07.33.32 dump: Android Auto asks the phone for 30)"
+    ok "$AAL = stock (md5 as in the $AAL_FW dump: Android Auto asks the phone for 30)"
     attrs "$AAL" "$BKP/libAndroidAutoAppLogic.so"
 elif [ "$m" = "$AAL_MD5_60" ]; then
     left "$AAL still has our byte (Android Auto asks the phone for 60)"
 else
-    info "$AAL: md5 ${m:-none} is neither the stock one of the 44.07.33.32 dump nor ours (another firmware, or someone else's change)"
+    info "$AAL: md5 ${m:-none} is neither the stock one of the $AAL_FW dump nor ours (another firmware, or someone else's change)"
 fi
 absent /etc/udev/rules.d/61-nacu-fasttouch.rules "our udev rule"
 absent $SYSD/nacu-touchd.service "our unit"

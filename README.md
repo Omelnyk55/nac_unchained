@@ -1,14 +1,14 @@
 # NAC UNCHAINED
 
-A set of add-ons ("features") for the **NAC Wave 4** head unit (HW19 and HW21). Probably will be extended to Wave 2 and/or other variations.
+A set of add-ons ("features") for the **NAC Wave 4** head unit (HW19 and HW21). It will probably be extended to Wave2 and/or other variants.
 
 The features are installed on the NAC's working file system and survive reboots. Each one installs and uninstalls on its own: any combination, in any order. Factory files are never replaced as a whole. A feature changes only its own line, block or a few bytes, and restores exactly those on removal.
 
 ## READ THIS FIRST
 
-The features were tested, and are known to work, **only on a Peugeot 3008 (P84)**. 
+The features were tested, and are known to work, **only on a Peugeot 3008 (P84)**.
 
-**DO NOT TRY TO INSTALL ON WAVE2** - at best, installer will refuse, at worst you may end up with bricked unit. You have been warned. When Wave2 will be supported, I will let you know.
+**DO NOT TRY TO INSTALL ON WAVE2** — at best, the installer will refuse; at worst, you may end up with a bricked unit. You have been warned. When Wave2 is supported, I will let you know.
 
 - **Other vehicles were not tested.** Installation on any other car has not been checked, even on one with the same NAC Wave 4 head unit.
 - **Operation on other cars is not guaranteed.** A feature may not work there at all, or may work wrongly. Installing on another car is entirely at your own risk.
@@ -20,9 +20,9 @@ The features were tested, and are known to work, **only on a Peugeot 3008 (P84)*
 | 01 | `01_AA_AutoStart` | Android Auto starts by itself when the phone is plugged in, like CarPlay |
 | 02 | `02_Wireless_AA_CarPlay` | Android Auto and CarPlay without a cable, over the NAC's own Wi-Fi hotspot |
 | 03 | `03_True_Fullscreen` | Android Auto and CarPlay across the whole 1920×720 screen, no side panels |
-| 04 | `04_Cluster_Nav_From_Phone` | the Android Auto map on the instrument cluster, cut from the main screen. Deprecated for now, cause there is much better alternative, the 06 |
+| 04 | `04_Cluster_Nav_From_Phone` | the Android Auto map on the instrument cluster, cut from the main screen. Deprecated for now, because there is a much better alternative: 06 |
 | 05 | `05_Speed_And_Touch` | twice the frame rate, instant touch, Android Auto at 60 frames per second |
-| 06 | `06_AA_Proxy_Cluster_Map` | the phone's own navigation picture on the instrument cluster. A killer-feature, most sought after 'googlemaps on cluster'. For Cirocco only |
+| 06 | `06_AA_Proxy_Cluster_Map` | the phone's own navigation picture on the instrument cluster. A killer feature: the most sought-after 'Google Maps on the cluster'. For Cirocco only |
 | 07 | `07_Debloating` | less CPU load: five engineering diagnostics services do not start |
 | 08 | `08_Rear_Camera_Tweaks` | the rear camera on the whole wide screen, sharper, 25 frames per second |
 | 09 | `09_Themes_Menus` | themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (adapted from DS) |
@@ -32,8 +32,8 @@ The features were tested, and are known to work, **only on a Peugeot 3008 (P84)*
 
 ## Requirements
 
-- NAC Wave 4 with firmware **44.07.33.32**. Other firmware versions were not tested; the installers may refuse them.
-- A root shell on the NAC. You all know how to get one, so we'll not cover it here ;)
+- NAC Wave 4 with firmware **44.07.33.32**. New versions will be added in due course.
+- A root shell on the NAC. You all know how to get one, so we won't cover it here ;)
 - A way to copy files to the NAC: FTP, a USB stick, etc.
 
 ## Installation
@@ -87,17 +87,33 @@ sh uninstall-all.sh
 
 **To switch a feature off without removing it,** create a file named `DISABLED` in its folder under `/opt/nac-unchained/features/`. Delete the file to switch it back on.
 
+## What's new
+
+- **v1.4**
+  - Added support for firmware 44.06.44.22. Installer will autodetect FW version and ask for confirmation in dialogue.
+- **v1.3**
+  - **06:** fixed personal and popup minimaps.
+- **v1.2**
+  - **02:** fixed music sound in wireless CarPlay.
+  - **06:** frame-rate limits for both screens in CarPlay.
+  - **09:** fixed invisible icons.
+- **v1.1**
+  - **02:** added firewall rules for wireless CarPlay.
+- **v1.0**
+  - Initial release.
+
 ## KNOWN ISSUES
 
+- **02:** CarPlay is *very* laggy and occasionally reboots Wifi chip. Even AA may crash the Wifi, but very seldom in comparison.
 - **06:** CarPlay still needs some love (hate it) — really laggy stuff.
-- **06:** No wireless AA/CP dongles for you (so far)!
+- **06:** No wireless AA/CP dongles for you (so far)! But some seem to work with AA normally.
 - **08:** does not show full screen for CityPark.
 
 ## Important
 
 - **LF line endings only.** Scripts, udev rules and systemd units must have LF line endings. `.gitattributes` turns off line-ending conversion in Git. The installers also strip CR on the NAC.
 - **Use at your own risk.** The features were tested on a bench and in a car with firmware 44.07.33.32. There is no warranty (see the licence).
-- **Do not mix features of different authors!** E.g. If you want to install fullscreen feature from one author and cluster map from here - don't do it, no way to predict how that will work together.
+- **Do not mix features from different authors!** E.g. if you want to install a fullscreen feature from one author and the cluster map from here — don't. There is no way to predict how they will work together.
 
 ## Licence
 
@@ -112,7 +128,7 @@ Some files in `payload` (QML, theme images) are modified copies of the NAC's fac
 
 ## Support the project
 
-If you liked the project and want to buy me a beer, please don't be shy. I love beer!
+If you like the project and want to buy me a beer, please don't be shy. I love beer!
 
 | Network | Coins | Address |
 |---|---|---|

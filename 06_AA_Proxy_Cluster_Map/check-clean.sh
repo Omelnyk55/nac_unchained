@@ -10,7 +10,7 @@
 #     sh 06_AA_Proxy_Cluster_Map/check-clean.sh
 # - files: our library in the shared LD_PRELOAD list of the Android Auto
 #   service, the stock unit of that service and its stock restrict.conf (md5
-#   against the 44.07.33.32 dump), our two units and their links, the feature
+#   against the 44.07.33.32 dump; the same in 44.06.44.22), our two units and their links, the feature
 #   folder, our drop-in for the navigation (the stock navapp.service and its
 #   two stock drop-ins: md5), our library in the shared LD_PRELOAD list of the
 #   CarPlay service (the stock oip-pi-dipo.service and its two stock drop-ins:

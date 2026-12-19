@@ -10,7 +10,7 @@
 #     sh 04_Cluster_Nav_From_Phone/check-clean.sh
 # - files: our library in the shared LD_PRELOAD list of the Android Auto
 #   service, the drop-in of older 04 versions, the stock unit of that
-#   service and its stock restrict.conf (md5 against the 44.07.33.32 dump; the
+#   service and its stock restrict.conf (md5 against the 44.07.33.32 dump, the same in 44.06.44.22; the
 #   drop-in folder holds only restrict.conf), our unit and its link, the
 #   feature folder, our drop-in for the navigation (the stock navapp.service
 #   and its two stock drop-ins: md5), test drop-ins of hookrun.sh and

@@ -1,16 +1,18 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 08 Rear Camera Tweaks - check-clean.sh (version 1, 08.12.2026)
+# NAC UNCHAINED - 08 Rear Camera Tweaks - check-clean.sh (version 1.1, 18.12.2026:
+# the firmware 44.06.44.22 too; version 1, 08.12.2026)
 # READ-ONLY: does feature 08 (or its bench probe cam-try.sh) leave anything on
 # this NAC? Run as root after uninstall.sh and a reboot (or any time - it only
 # reports):
 #     sh 08_Rear_Camera_Tweaks/check-clean.sh
 # - files: our library in the shared LD_PRELOAD list of parkaid, the stock unit of
 #   parkaid and what its drop-in folder holds, the stock unit of DriveApplication
-#   and its restrict.conf (md5 against the 44.07.33.32 dump), our two units and
+#   and its restrict.conf (md5 against the 44.07.33.32 dump, the same in 44.06.44.22), our two units and
 #   their links, the feature folder, the probe's drop-in in /run, any file with our
 #   names in /bin /sbin /lib /usr /etc /opt /var /home/root; parkaid's five files
-#   and the stock QML of the camera screen (md5, payload/stock.md5);
+#   and the stock QML of the camera screen (md5, payload/stock.md5 of 44.07.33.32 or
+#   payload/stock-44.06.44.22.md5 - the list whose parkaid fits);
 # - running now: our library in parkaid, LD_PRELOAD in its environment, our QML
 #   mounted over the camera screen's, /run/nacu08, systemd, our files in /tmp (RAM);
 # - 08 changes no stock file and keeps no backups.
@@ -23,14 +25,14 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 OUT=/tmp/nacu-check8-$STAMP.txt
 SYSD=/etc/systemd/system
 CAM=ovip-parking-aid.service
-CAMUNIT_MD5=4c241055edd384905a62d98e41015d85        # stock, 44.07.33.32 dump
+CAMUNIT_MD5=4c241055edd384905a62d98e41015d85        # stock, 44.07.33.32 dump (the same in 44.06.44.22)
 DROPDIR=$SYSD/$CAM.d
 APP=ovip-sys-veh-drive-app.service
-APPUNIT_MD5=ca2b5cd9abbafcfafe6f0f63e0f4236e        # stock, 44.07.33.32 dump
+APPUNIT_MD5=ca2b5cd9abbafcfafe6f0f63e0f4236e        # stock, 44.07.33.32 dump (the same in 44.06.44.22)
 APPRESTRICT_MD5=1e354bcee91f54af4f0752919911aaae    # its stock restrict.conf
 WANTS=$SYSD/oip-cpi-mandatory.target.wants
 QPATH=/mnt/mmc_ovip/media/datastore/ui/HMIApplications/Vehicle/DriveHMILib/qml/DriveHMILib/DRIVE_0158SkinLogic.qml
-STOCKLIST=$HERE/payload/stock.md5
+LISTS="stock.md5:44.07.33.32 stock-44.06.44.22.md5:44.06.44.22"    # payload/LIST:FIRMWARE
 LEFT=0
 ok()   { echo "  OK    $*"; }
 left() { echo "  LEFT  $*"; LEFT=$((LEFT + 1)); }
@@ -54,14 +56,14 @@ else
     info "$SHARED is there without anything of 08 - the shared list of other features: $(sed -n 's/^Environment="LD_PRELOAD=\(.*\)"$/\1/p' "$SHARED")"
 fi
 if [ "$(md5 "$SYSD/$CAM")" = "$CAMUNIT_MD5" ]; then ok "$SYSD/$CAM = stock (08 never changes it)"
-else info "$SYSD/$CAM differs from the 44.07.33.32 dump (08 never changes it)"; fi
+else info "$SYSD/$CAM differs from the 44.07.33.32 dump (the same in 44.06.44.22; 08 never changes it)"; fi
 other=$(ls -A "$DROPDIR" 2>/dev/null | grep -v -e '^00-ovip-parking-aid-cgroup.conf$' -e '^zz-nacu-preload.conf$' | tr '\n' ' ')
 if [ -z "$other" ]; then ok "$DROPDIR: nothing else in it but the stock 00-ovip-parking-aid-cgroup.conf (and the shared list reported above)"
 else info "$DROPDIR holds more: $other- not from 08"; fi
 if [ "$(md5 "$SYSD/$APP")" = "$APPUNIT_MD5" ] && [ "$(md5 "$SYSD/$APP.d/restrict.conf")" = "$APPRESTRICT_MD5" ]; then
     ok "$SYSD/$APP and its drop-in restrict.conf = stock (08 never changes them)"
 else
-    info "$SYSD/$APP or its restrict.conf differ from the 44.07.33.32 dump (08 never changes them)"
+    info "$SYSD/$APP or its restrict.conf differ from the 44.07.33.32 dump (the same in 44.06.44.22; 08 never changes them)"
 fi
 for u in nacu08-camera.service nacu08-guard.service; do
     absent $SYSD/$u "our unit"
@@ -80,24 +82,37 @@ if [ -z "$found" ]; then
 else
     for f in $found; do left "a file with our name: $f"; done
 fi
-if [ -f "$STOCKLIST" ]; then
+STOCKLIST=""; FWL=""; bads=""; nl=0
+for l in $LISTS; do                # the list whose parkaid's five files fit this NAC
+    [ -f "$HERE/payload/${l%%:*}" ] || continue
+    nl=$((nl + 1))
     bad=""
     while read -r s f; do
         [ -n "$f" ] || continue
         [ "$f" = "$QPATH" ] && continue
         [ "$(md5 "$f")" = "$s" ] || bad="$bad$f "
-    done < "$STOCKLIST"
-    if [ -z "$bad" ]; then ok "parkaid's five files = stock (08 never changes them)"
-    else info "parkaid's files that differ from the 44.07.33.32 dump: $bad(08 never changes them)"; fi
+    done < "$HERE/payload/${l%%:*}"
+    if [ -z "$bad" ]; then STOCKLIST=$HERE/payload/${l%%:*}; FWL=${l#*:}; break; fi
+    bads="$bads ${l#*:}: $bad;"
+done
+if [ "$nl" = 0 ]; then
+    info "payload/stock.md5 not found - parkaid's files and the stock QML not checked"
+elif [ -z "$STOCKLIST" ]; then
+    info "parkaid's files that differ from the dumps:$bads (08 never changes them)"
+    if bound; then
+        info "the camera screen's QML is a mount point now - its stock file is checked after the reboot (see == running now)"
+    else
+        info "the stock QML of the camera screen not checked: parkaid is not that of a firmware 08 knows"
+    fi
+else
+    ok "parkaid's five files = stock of $FWL (08 never changes them)"
     if bound; then
         info "the camera screen's QML is a mount point now - its stock file is checked after the reboot (see == running now)"
     elif [ "$(md5 "$QPATH")" = "$(awk -v q="$QPATH" '$2 == q { print $1; exit }' "$STOCKLIST")" ]; then
-        ok "$QPATH = stock (08 lays its QML over it for a boot only, never writes it)"
+        ok "$QPATH = stock of $FWL (08 lays its QML over it for a boot only, never writes it)"
     else
-        info "$QPATH differs from the 44.07.33.32 dump (08 never writes it)"
+        info "$QPATH differs from the $FWL dump (08 never writes it)"
     fi
-else
-    info "$STOCKLIST not found - parkaid's files and the stock QML not checked"
 fi
 
 echo "== running now"

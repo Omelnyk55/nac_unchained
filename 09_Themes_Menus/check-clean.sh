@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - check-clean.sh (version 2.1, 15.12: the words
+# NAC UNCHAINED - 09 Themes Menus - check-clean.sh (version 2.2, 18.12: the stock
+# theme module of firmware 44.06.44.22 counts as stock too; version 2.1, 15.12: the words
 # for the mounts of 09 version 1.0.2; version 2, 07.12: in the
 # style of the other features - OK / LEFT / INFO lines and a report file; also
 # the probe kits of 01.12 (their folders and logs) and every process with a file
@@ -15,7 +16,8 @@
 #   (/var/temp/NAC_UNCHAINED/09-themes-try - try09.sh remove keeps them), any
 #   file with our names in /bin /sbin /lib /usr /etc /opt /var /home/root; the
 #   stock theme module, theme menu and BLUE pictures (md5 against the
-#   44.07.33.32 dump, when nothing of ours lies over them) and no ambiance_7/8
+#   44.07.33.32 dump - the menu and pictures are the same in 44.06.44.22, its
+#   module is listed too - when nothing of ours lies over them) and no ambiance_7/8
 #   in the Pixel picture folder;
 # - running now: our mounts (the theme module, the theme menu, the Pixel
 #   picture folder and the stock pictures bound inside it, the private views
@@ -41,7 +43,7 @@ TRYLOG=$R/var/temp/NAC_UNCHAINED/09-themes-try      # the logs of both probe kit
 SYSD=$R/etc/systemd/system
 WANTS=$SYSD/focussed.target.wants
 PLUGIN=$R/usr/lib/ovip/Universes/libUniversePlugin_Pixel.so
-PLUGIN_MD5=3f5404816d6212feae1694c4e34fece7        # stock, 44.07.33.32 dump
+PLUGIN_MD5S="3f5404816d6212feae1694c4e34fece7 9691ffa88bb2343aa2272bb77d57b593"   # stock, 44.07.33.32 and 44.06.44.22
 QML=$R/mnt/mmc_ovip/media/datastore/ui/HMIApplications/Settings/qml/SettingsHMILib/SETTINGS_0013SkinLogic.qml
 QML_MD5=09105e717d9c518b3ca3a6b678200c4c           # stock, 44.07.33.32 dump
 IMAGES=$R/mnt/mmc_ovip/media/datastore/ui/HMIResources/Universes/Pixel_hd/assets/images
@@ -83,8 +85,10 @@ fi
 if [ -n "$(ours)" ]; then
     info "the stock theme files are not looked at now: mounts of ours lie over them (see == running now; gone after a reboot)"
 else
-    if [ "$(md5 "$PLUGIN")" = "$PLUGIN_MD5" ]; then ok "$PLUGIN = stock (09 never writes it)"
-    else info "$PLUGIN differs from the 44.07.33.32 dump (09 never writes it)"; fi
+    case " $PLUGIN_MD5S " in
+        *" $(md5 "$PLUGIN") "*) ok "$PLUGIN = stock (09 never writes it)" ;;
+        *) info "$PLUGIN is not the stock one of 44.07.33.32 or 44.06.44.22 (09 never writes it)" ;;
+    esac
     if [ "$(md5 "$QML")" = "$QML_MD5" ]; then ok "$QML = stock (09 never writes it)"
     else info "$QML differs from the 44.07.33.32 dump (09 never writes it)"; fi
     if [ "$(md5 "$IMAGES/ambiance_1/FOND_trame_whd.png")" = "$BLUE_MD5" ]; then ok "the Pixel pictures = stock (the BLUE background checked; 09 never writes them)"

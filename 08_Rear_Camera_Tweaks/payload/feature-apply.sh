@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 08 Rear Camera Tweaks - feature-apply.sh (version 2, 13.12.2026)
+# NAC UNCHAINED - 08 Rear Camera Tweaks - feature-apply.sh (version 2.1, 18.12.2026:
+# the firmware in its message; version 2, 13.12.2026)
 # Idempotent. Run by install.sh / uninstall.sh and at every boot by
 # nac-unchained.service.
 #     sh feature-apply.sh            our hooks in /etc as they should be
@@ -20,8 +21,9 @@
 #                                 parkaid and DriveApplication start;
 #          nacu08-guard.service   the boot guard and the failure watch (camera-boot.sh
 #                                 guard);
-#      only while parkaid is the one of NAC 44.07.33.32 (the MD5 of its five files,
-#      stock.md5) - otherwise nothing of 08 is there, and parkaid is stock.
+#      only while parkaid is the one install.sh found (the MD5 of its five files,
+#      stock.md5: the list of firmware 44.07.33.32 or 44.06.44.22) - otherwise nothing
+#      of 08 is there, and parkaid is stock (after a firmware update: install.sh again).
 #  - DISABLED (a file of that name in this folder) or switched off by the guard
 #    (state/tripped): the two units, their links and our part away (the guard stops
 #    at once; our library leaves parkaid with the next reboot). What the boot did
@@ -203,7 +205,7 @@ if [ "$OFF" = 0 ]; then
     elif [ ! -f "$D/libnacu08cam.so" ] || [ ! -f "$D/camera-boot.sh" ]; then
         fail "$D/libnacu08cam.so or camera-boot.sh is missing - run install.sh again (08 stays off until then)"; OFF=3
     elif ! parkaid_known; then
-        fail "parkaid is not the one of NAC 44.07.33.32 (the MD5 of its files, $D/stock.md5) - 08 stays off, parkaid stock"; OFF=3
+        fail "parkaid is not the one 08 was installed for (the MD5 of its files, $D/stock.md5; a firmware update? run install.sh again) - 08 stays off, parkaid stock"; OFF=3
     fi
 fi
 

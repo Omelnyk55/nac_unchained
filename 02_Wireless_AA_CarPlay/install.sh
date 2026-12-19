@@ -64,6 +64,12 @@ if [ -e "$R/etc/systemd/system/oip-pi-androidauto.service.d/nacu04-frametap.conf
     exit 1
 fi
 
+# which firmware this NAC runs: shown, and the yes asked (run by install-all.sh: only checked against
+# the version that got the yes there) - _framework/fw-detect.sh. Nothing is written before this.
+[ -f "$ROOT/_framework/fw-detect.sh" ] || die "_framework/fw-detect.sh not found - copy the whole current NAC_UNCHAINED folder"
+. "$ROOT/_framework/fw-detect.sh"
+fw_confirm 02 "$ROOT" 02 || exit 1
+
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
 mkdir -p "$FEAT" || die "cannot make $FEAT"
