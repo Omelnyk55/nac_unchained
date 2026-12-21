@@ -1,6 +1,10 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 8, 18.12:
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 9, 20.12:
+# CARPLAY_CLUSTER_WINDOW, CARPLAY_CLUSTER_TCP_KB and CARPLAY_CLUSTER_CATCHUP_MS
+# of the config - how far the CarPlay map on the cluster may fall behind the
+# iPhone (the window to the decoder, the room of the stream, the catch-up with
+# a key picture); version 8, 18.12:
 # the navigation libraries and the CarPlay receiver of firmware 44.06.44.22 are
 # known too - the same functions for our libraries; version 7, 16.12:
 # CARPLAY_CLUSTER_FPS and CARPLAY_MAIN_FPS of the config - the pictures a second
@@ -49,12 +53,14 @@
 #      CarPlay (CARPLAY=1 in the config, the default; only with
 #      CLUSTER_PICTURE=1 and only when the CarPlay receiver is the known one -
 #      md5 of /usr/lib/cinemo/libNmeCarPlay.so, NAC 44.07.33.32 or 44.06.44.22):
-#        /tmp/nacu06-cpalt      "on WORDS fps=N mfps=M": what our library in
-#                               the CarPlay service reads when that service
-#                               starts (WORDS: CARPLAY_PICTURE of the config
-#                               without fps; empty = the part of SRC_FULL;
-#                               N: CARPLAY_CLUSTER_FPS, M: CARPLAY_MAIN_FPS -
-#                               no mfps with CARPLAY_MAIN_FPS=0)
+#        /tmp/nacu06-cpalt      "on WORDS fps=N mfps=M win=A tq=B key=C": what
+#                               our library in the CarPlay service reads when
+#                               that service starts (WORDS: CARPLAY_PICTURE of
+#                               the config without fps; empty = the part of
+#                               SRC_FULL; N: CARPLAY_CLUSTER_FPS, M:
+#                               CARPLAY_MAIN_FPS - no mfps with
+#                               CARPLAY_MAIN_FPS=0; A, B, C: CARPLAY_CLUSTER_
+#                               WINDOW, _TCP_KB, _CATCHUP_MS, 0 = that part off)
 #        preload/oip-pi-dipo.service (in this folder): our part of the shared
 #          LD_PRELOAD list of the CarPlay service - it loads libnacu06cpalt.so
 #          (no order: any place in the list will do). The framework's
@@ -108,7 +114,8 @@ CPLIB=/opt/nac-unchained/features/$ID/libnacu06cpalt.so     # as the CarPlay ser
 CPDECUNIT=nacu06-cpdecoder.service
 CP_RECV=$R/usr/lib/cinemo/libNmeCarPlay.so
 # the receivers our library was made for: NAC 44.07.33.32 (made and tested there) and 44.06.44.22 (only
-# 7 bytes of Cinemo's version text differ: the 26 functions it uses are the same bytes at the same places)
+# 11 bytes of Cinemo's version texts differ: the 31 places and 3 texts library 7 checks are the same bytes
+# at the same places - tools/build-06cp.sh compares both files)
 MD5S_RECV="f944a481571ccb373f229974fb779cc0 e57a4f9d929fcae6952f7523e10549dc"
 CP_OK=$D/carplay-verified                  # "ls -l" of the receiver when its md5 was right
 CPSWITCH=$T/nacu06-cpalt                   # what our library in the CarPlay service reads at its start
@@ -237,6 +244,24 @@ fps_ok() {
     case "$1" in ''|0*|*[!0-9]*|???*) return 1 ;; esac
     [ "$1" -le 60 ]
 }
+# version 9: CARPLAY_CLUSTER_WINDOW, CARPLAY_CLUSTER_TCP_KB and CARPLAY_CLUSTER_CATCHUP_MS - 0 (that part
+# off) or a number MIN...MAX: at most five digits, no zero in front
+lag_ok() {      # lag_ok VALUE MIN MAX
+    case "$1" in 0) return 0 ;; ''|0*|*[!0-9]*|??????*) return 1 ;; esac
+    [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]
+}
+lag_word() {    # lag_word VALUE MIN MAX DEFAULT: LW = VALUE when it is right, else DEFAULT and LW_BAD=1
+    LW_BAD=0; LW=$1
+    lag_ok "$1" "$2" "$3" || { LW=$4; LW_BAD=1; }
+}
+lag_status() {  # lag_status NAME VALUE MIN MAX DEFAULT: what --status says of one of them
+    lag_word "$2" "$3" "$4" "$5"
+    if [ "$LW_BAD" = 1 ]; then ls_t="\"$2\" (not 0 or a number $3...$4: $5 is used)"
+    elif [ "$LW" = 0 ]; then ls_t="0 (off)"
+    else ls_t=$LW; fi
+    grep -q "^$1=" "$D/config" 2>/dev/null || ls_t="$ls_t (the line is not in the config: the default)"
+    printf '%s=%s' "$1" "$ls_t"
+}
 cp_src() {      # "X,Y,WIDTH,HEIGHT" (SRC_FULL) -> the words for the seen part; nothing when it is not four numbers
     case "$1" in ''|*[!0-9,]*) return 1 ;; esac
     cs_ifs=$IFS; IFS=,
@@ -354,6 +379,7 @@ full_height_ok() {
 PICTURE=""; SRC_FULL=0,62,800,354; SRC_WINDOW=120,80,560,342; ONLY_OFF_SCREEN=0; HIDE_UNMAPPED=1; EXTRA=""; CLUSTER_PICTURE=1; TURNS=17
 CARPLAY=1; CARPLAY_PICTURE=""; FULL_HEIGHT=354
 CARPLAY_CLUSTER_FPS=15; CARPLAY_MAIN_FPS=25       # version 7; a config of an older package has no such lines
+CARPLAY_CLUSTER_WINDOW=2; CARPLAY_CLUSTER_TCP_KB=32; CARPLAY_CLUSTER_CATCHUP_MS=700   # version 9, as those
 [ -r "$D/config" ] && . "$D/config"
 
 if [ "$1" = "--status" ]; then
@@ -396,6 +422,7 @@ if [ "$1" = "--status" ]; then
         else st_m="\"$CARPLAY_MAIN_FPS\" (not 0 or a number 1...60: 25 is used)"; fi
         grep -q '^CARPLAY_MAIN_FPS=' "$D/config" 2>/dev/null || st_m="$st_m (the line is not in the config: the default)"
         say "  CarPlay pictures a second at most, as the iPhone is told: the cluster CARPLAY_CLUSTER_FPS=$st_c, the main screen CARPLAY_MAIN_FPS=$st_m"
+        say "  CarPlay map on the cluster kept close to the iPhone - A (the window to the decoder, the room of the stream): $(lag_status CARPLAY_CLUSTER_WINDOW "$CARPLAY_CLUSTER_WINDOW" 1 32 2), $(lag_status CARPLAY_CLUSTER_TCP_KB "$CARPLAY_CLUSTER_TCP_KB" 16 4096 32); B (the catch-up): $(lag_status CARPLAY_CLUSTER_CATCHUP_MS "$CARPLAY_CLUSTER_CATCHUP_MS" 200 10000 700)"
     fi
     if [ -f "$CPSHARED" ] && grep -qF "$CPLIB" "$CPSHARED"; then cp_t="in it"; else cp_t="NOT in it"; fi
     say "  CarPlay library: our part $CPPART: $(present "$CPPART"); the shared drop-in $CPSHARED: $(present "$CPSHARED"), our library $cp_t; in $T for the CarPlay service: \"$(cat "$CPSWITCH" 2>/dev/null)\""
@@ -411,6 +438,7 @@ if [ "$1" = "--status" ]; then
         else cp_t="NOT loaded in the CarPlay service (it gets it when the service starts - reboot)"; fi
         say "  running now: CarPlay library $cp_t; CarPlay decoder $(systemctl is-active $CPDECUNIT 2>&1)"
         [ -f "$T/nacu06-cpalt.log" ] && grep -E "the receiver is|words not understood|could not put" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay library's last words: /"
+        [ -f "$T/nacu06-cpalt.log" ] && grep -E "since the last line|in all: the most behind" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay map's last measure: /"
         p=$(pidof conn_AndroidAutoProjection.out 2>/dev/null | cut -d' ' -f1)
         if [ -z "$p" ]; then t="the Android Auto service does not run"
         elif grep -q libnacu06usb "/proc/$p/maps" 2>/dev/null; then t="loaded in the Android Auto service"
@@ -490,7 +518,15 @@ else
         if [ "$CARPLAY_MAIN_FPS" = 0 ]; then :          # the main screen as the receiver tells it (30)
         elif fps_ok "$CARPLAY_MAIN_FPS"; then CP_MF=$CARPLAY_MAIN_FPS
         else CP_MF=25; fail "CARPLAY_MAIN_FPS in $D/config must be 0 or a number 1...60 (it is \"$CARPLAY_MAIN_FPS\") - 25 is used"; fi
-        tmp_put "on${CP_WORDS:+ $CP_WORDS} fps=$CP_CF${CP_MF:+ mfps=$CP_MF}" "$CPSWITCH"     # before the CarPlay service can start
+        # how far the map on the cluster may fall behind the iPhone (version 9): A - the window to the decoder and
+        # the room of the stream, B - the catch-up with a key picture; 0 = that part off
+        lag_word "$CARPLAY_CLUSTER_WINDOW" 1 32 2; CP_WIN=$LW
+        [ "$LW_BAD" = 1 ] && fail "CARPLAY_CLUSTER_WINDOW in $D/config must be 0 or a number 1...32 (it is \"$CARPLAY_CLUSTER_WINDOW\") - 2 is used"
+        lag_word "$CARPLAY_CLUSTER_TCP_KB" 16 4096 32; CP_TQ=$LW
+        [ "$LW_BAD" = 1 ] && fail "CARPLAY_CLUSTER_TCP_KB in $D/config must be 0 or a number 16...4096 (it is \"$CARPLAY_CLUSTER_TCP_KB\") - 32 is used"
+        lag_word "$CARPLAY_CLUSTER_CATCHUP_MS" 200 10000 700; CP_KEY=$LW
+        [ "$LW_BAD" = 1 ] && fail "CARPLAY_CLUSTER_CATCHUP_MS in $D/config must be 0 or a number 200...10000 (it is \"$CARPLAY_CLUSTER_CATCHUP_MS\") - 700 is used"
+        tmp_put "on${CP_WORDS:+ $CP_WORDS} fps=$CP_CF${CP_MF:+ mfps=$CP_MF} win=$CP_WIN tq=$CP_TQ key=$CP_KEY" "$CPSWITCH"     # before the CarPlay service can start
         cppart_on
     else
         rm -f "$CPSWITCH"
