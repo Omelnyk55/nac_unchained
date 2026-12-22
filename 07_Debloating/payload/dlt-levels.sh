@@ -62,7 +62,7 @@ DEFAULT=255
 PROTECTED_PAIRS="AAPL:HMI AAPL:Zone CEAS:OMDM Dipo:412 CarP:HMI CarP:CarP CarP:Zone CarP:Surf CarP:LUCS UISM:Surf UIAP:FWKT GEKI:546 GEKI:MapV WMSV:545 NAVS:NavA NAVS:SSNE AAPL:422 AAP:409 FRAM:RED SYS:KMSG SYS:JOUR AAPL:FWKT AAPL:043 NACU:TRCE WFAP:WFAL"
 PROTECTED_APPS="CMAP GEKI NAVK NAVS WMSV BT1"
 DLT_CONTEXTS="CEAS:VDMN POSA:POSL POSA:SNS POSL:SNS AAPL:SNS CarP:SNS AAPL:ALMO CarP:ALMO"
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 # the ECU id of this NAC's daemon (dlt.conf: ECUId = ECU1)
 ECU=$(sed -n 's/^[[:space:]]*ECUId[[:space:]]*=[[:space:]]*\([A-Za-z0-9]*\).*/\1/p' "$R/etc/dlt.conf" 2>/dev/null | head -n 1)
 [ -n "$ECU" ] || ECU=ECU1

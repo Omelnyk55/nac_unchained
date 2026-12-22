@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 07 Debloating - check-clean.sh (version 1, 22.11)
+# NAC UNCHAINED - 07 Debloating - check-clean.sh (version 1.1, 22.12: grep -x only with -F - the NAC's grep
+# finds nothing without it: every drop-in folder "held more"; version 1, 22.11)
 # READ-ONLY: does feature 07 leave anything on this NAC? Run as root after
 # uninstall.sh and a reboot (or any time - it only reports):
 #     sh 07_Debloating/check-clean.sh
@@ -63,7 +64,7 @@ else for m in $marks; do left "our marker $m (a folder 07 made)"; done; fi
 for u in $NOSTOCKDIR; do
     d=$SYSD/$u.service.d
     if [ ! -e "$d" ]; then ok "$d absent (as on the stock NAC)"; continue; fi
-    rest=$(ls -A "$d" 2>/dev/null | grep -v -x -e nacu07-off.conf -e .nacu07-made | tr '\n' ' ')
+    rest=$(ls -A "$d" 2>/dev/null | grep -v -x -F -e nacu07-off.conf -e .nacu07-made | tr '\n' ' ')
     if [ -z "$rest" ]; then left "$d is still there (the stock NAC has no such folder; nothing but files of 07 in it)"
     else info "$d holds $rest- not from 07 (the stock NAC has no such folder)"; fi
 done
@@ -77,7 +78,7 @@ for f in "$CEA" top.service.d/restrict.conf "$CEA.d/restrict.conf"; do
     else info "$SYSD/$f differs from the 44.07.33.32 dump or is missing (07 never changes it)"; fi
 done
 for d in top.service.d "$CEA.d"; do
-    other=$(ls -A "$SYSD/$d" 2>/dev/null | grep -v -x -e restrict.conf -e nacu07-off.conf -e nacu07-path.conf -e .nacu07-made | tr '\n' ' ')
+    other=$(ls -A "$SYSD/$d" 2>/dev/null | grep -v -x -F -e restrict.conf -e nacu07-off.conf -e nacu07-path.conf -e .nacu07-made | tr '\n' ' ')
     if [ -z "$other" ]; then ok "$SYSD/$d: nothing else in it but the stock restrict.conf (and the files reported above)"
     else info "$SYSD/$d holds more: $other- not from 07"; fi
 done

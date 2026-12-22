@@ -1,7 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 07 Debloating - feature-apply.sh (version 2, 23.11: the
-# defaults are five thermometers, the audio one and parts 2 and 3 left stock)
+# NAC UNCHAINED - 07 Debloating - feature-apply.sh (version 2.1, 22.12: our files
+# in /etc whole or not at all on a full disk, a config edited on Windows;
+# version 2, 23.11: the defaults are five thermometers, the audio one and parts
+# 2 and 3 left stock)
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo
 #     sh feature-apply.sh --status   only report, change nothing
@@ -56,17 +58,18 @@ listed() {   # listed WORD LIST
     for _w in $2; do [ "$_w" = "$1" ] && return 0; done
     return 1
 }
-put() {      # put <source> <target> <mode>
+put() {      # put <source> <target> <mode>: whole or not at all - a new file next to it, compared, then swapped in
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    rw
-    if cp "$1" "$2" 2>/dev/null && chmod "$3" "$2"; then say "installed $2"
-    else fail "cannot install $2"; fi
+    rw; pu_n=$2.nacu07-new
+    if cp "$1" "$pu_n" 2>/dev/null && cmp -s "$1" "$pu_n" && chmod "$3" "$pu_n" && mv -f "$pu_n" "$2"; then say "installed $2"
+    else rm -f "$pu_n"; fail "cannot install $2"; fi
 }
 dropin_on() {   # dropin_on <unit> <our file>: our drop-in next to the stock ones
     _dir=$SYSD/$1.d
     if [ ! -d "$_dir" ]; then
         rw
-        if mkdir -p "$_dir" && : > "$_dir/$MARK"; then :; else fail "cannot make $_dir"; return; fi
+        # (touch, not ": >": in the NAC's shell a ":" that cannot write ends the whole script)
+        mkdir -p "$_dir" && touch "$_dir/$MARK" || { rmdir "$_dir" 2>/dev/null; fail "cannot make $_dir"; return; }
     fi
     put "$D/$2" "$_dir/$2" 644
 }
@@ -83,7 +86,7 @@ dropin_off() {  # dropin_off <unit> <our file>
     # file in it the folder is theirs now - only our marker goes.
     if [ -z "$(ls -A "$_dir" 2>/dev/null | grep -v -x -F "$MARK")" ]; then
         rw; rm -f "$_dir/$MARK"; rmdir "$_dir" 2>/dev/null
-        if [ -d "$_dir" ]; then fail "cannot remove $_dir"; else say "removed $_dir (made by this feature, now empty)"; fi
+        if [ -d "$_dir" ]; then touch "$_dir/$MARK"; fail "cannot remove $_dir"; else say "removed $_dir (made by this feature, now empty)"; fi
     else
         rw; rm -f "$_dir/$MARK"
     fi
@@ -93,7 +96,9 @@ drop_wants() {  # multi-user.target.wants: only if this feature made it, and onl
     if [ ! -d "$WANTSDIR" ]; then
         rm -f "$MADE_WANTS"
     elif [ -z "$(ls -A "$WANTSDIR" 2>/dev/null)" ]; then
-        rw; rmdir "$WANTSDIR" && rm -f "$MADE_WANTS" && say "removed $WANTSDIR (made by this feature, now empty)"
+        rw
+        if rmdir "$WANTSDIR"; then rm -f "$MADE_WANTS"; say "removed $WANTSDIR (made by this feature, now empty)"
+        else fail "cannot remove $WANTSDIR (made by this feature, now empty)"; fi
     fi
 }
 dlt_off() {     # our DLT unit away; the contexts back to the default level if it ran
@@ -117,7 +122,7 @@ dlt_off() {     # our DLT unit away; the contexts back to the default level if i
 }
 
 THERMOMETERS=$DEFAULT_THERMO; CEA_TOP=0; DLT_LEVELS=0
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 OFF=0; [ -e "$D/DISABLED" ] && OFF=1
 # the safety guard (dlt-levels.sh) switched a part off after the stock recovery ran for
 # CeaService / the DLT daemon: it stays off until install.sh is run again
@@ -227,7 +232,7 @@ if [ "$DLT_ACT" = 1 ] || { [ "$CEA_ACT" = 1 ] && [ -e "$SYSD/$CEA.d/$PATHCONF" ]
         put "$D/$UNIT" "$UNIT_DST" 644
         if [ ! -L "$UNIT_WANTS" ] && [ ! -e "$UNIT_WANTS" ]; then
             rw
-            if [ ! -d "$WANTSDIR" ]; then mkdir -p "$WANTSDIR" && : > "$MADE_WANTS"; fi
+            [ -d "$WANTSDIR" ] || { touch "$MADE_WANTS" && mkdir -p "$WANTSDIR"; } || rm -f "$MADE_WANTS"   # (the mark first: the undo must know it is ours)
             if ln -s "../$UNIT" "$UNIT_WANTS" 2>/dev/null; then say "enabled $UNIT"
             else fail "cannot enable $UNIT ($UNIT_WANTS)"; fi
         fi

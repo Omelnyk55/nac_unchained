@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 07 Debloating - installer (version 2, 23.11: new defaults)
+# NAC UNCHAINED - 07 Debloating - installer (version 3, 22.12: every file is copied
+# whole or not at all, compared; version 2, 23.11: new defaults)
 # Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
 #     sh 07_Debloating/install.sh [--reset] [--no-reboot]
 # What it does: less work for the NAC processor without losing a function
@@ -38,6 +39,12 @@ done
 
 say() { echo "[NAC UNCHAINED/07] $*"; }
 die() { echo "[NAC UNCHAINED/07] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts and units): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -f "$HERE/payload/feature-apply.sh" ] && [ -f "$HERE/payload/dlt-levels.sh" ] && [ -f "$HERE/payload/bin/top" ] ||
@@ -62,11 +69,9 @@ for f in "$HERE"/payload/*; do
         fi
         say "your $FEAT/config is from another version - replacing it"
     fi
-    cp "$f" "$FEAT/$n" || die "cannot copy $n"
-    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts and units
+    copy_in "$f" "$n"
 done
-cp "$HERE/payload/bin/top" "$FEAT/bin/top.new" && sed -i 's/\r$//' "$FEAT/bin/top.new" &&
-    mv -f "$FEAT/bin/top.new" "$FEAT/bin/top" || die "cannot copy bin/top"
+copy_in "$HERE/payload/bin/top" bin/top
 # CeaService (user secOVIPuser) must be able to run bin/top
 chmod 755 "$FEAT" "$FEAT/bin" "$FEAT/bin/top" "$FEAT/feature-apply.sh" "$FEAT/dlt-levels.sh"
 rm -f "$FEAT/DISABLED"

@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 07 Debloating - uninstaller (version 1, 22.11)
+# NAC UNCHAINED - 07 Debloating - uninstaller (version 2, 22.12: an undo that cannot
+# start - no room in /opt - is said; version 1, 22.11)
 # Run as root ON THE NAC:   sh 07_Debloating/uninstall.sh [--no-reboot]
 # Removes only this feature's own files: our drop-ins next to the six stock
 # "thermometer" units and next to CeaService (and the drop-in folders this
@@ -26,12 +27,20 @@ say() { echo "[NAC UNCHAINED/07] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the scripts of this folder
+# (whole or not at all: a cut one would run here and at every boot; dlt-levels.sh only gives the DLT log its
+# levels back at once - without room for it a reboot does that)
 for s in feature-apply.sh dlt-levels.sh; do
-    if [ ! -f "$FEAT/$s" ]; then
-        mkdir -p "$FEAT" && cp "$HERE/payload/$s" "$FEAT/$s" && sed -i 's/\r$//' "$FEAT/$s"
-    fi
+    [ -f "$FEAT/$s" ] && continue
+    mkdir -p "$FEAT" && cp "$HERE/payload/$s" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/$s" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/$s" && continue
+    rm -f "${FEAT:?}/new"
+    [ "$s" = feature-apply.sh ] || { say "note: no room for $s in $FEAT - the DLT log gets its stock levels back with the reboot"; continue; }
+    rmdir "$FEAT" 2>/dev/null
+    say "!! cannot copy $s to $FEAT (no room in /opt?) - nothing was undone, 07 stays as it is."
+    exit 1
 done
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 07 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # removes our files from /etc, our unit stops
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then
