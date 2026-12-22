@@ -9,6 +9,9 @@
 # Version 2 (21.11): before going, preload-sync.sh runs once more - with no
 # feature left it removes any shared LD_PRELOAD drop-in it wrote - and then
 # goes too (with its folder of markers, when that is empty).
+# Version 2.1 (22.12): "removed" is said only when the unit and its link are
+# really gone; when not, boot-apply.sh stays too - the unit would wait two
+# minutes for it at every start of the NAC.
 # NACU_ROOT is only for tests on a PC (empty on the NAC).
 # ============================================================================
 R=${NACU_ROOT:-}
@@ -28,8 +31,17 @@ if [ "$rc" != 0 ]; then
     echo "[NAC UNCHAINED] !! so that the next boot tries again; running this uninstaller again finishes the job"
     exit 1
 fi
-rm -f "$R/etc/systemd/system/basic.target.wants/nac-unchained.service"
-rm -f "$R/etc/systemd/system/nac-unchained.service"
+left=""
+for f in "$R/etc/systemd/system/basic.target.wants/nac-unchained.service" "$R/etc/systemd/system/nac-unchained.service"; do
+    rm -f "$f"
+    if [ -e "$f" ] || [ -L "$f" ]; then left="$left $f"; fi
+done
+if [ -n "$left" ]; then
+    systemctl daemon-reload 2>/dev/null
+    echo "[NAC UNCHAINED] !! cannot remove$left - the framework stays (without features it changes nothing);"
+    echo "[NAC UNCHAINED] !! this finishes the job later: sh _framework/uninstall-framework.sh"
+    exit 1
+fi
 rm -f "$BASE/boot-apply.sh" "$BASE/preload-sync.sh"
 # markers of drop-in folders preload-sync.sh made: a folder still there holds files of
 # someone else now (it was removed when it became empty), so it is not ours to remove

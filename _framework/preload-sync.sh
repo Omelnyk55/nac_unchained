@@ -1,7 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - the shared LD_PRELOAD list (framework, version 2, 22.11:
-# + the order of the parts; version 1: 21.11)
+# NAC UNCHAINED - the shared LD_PRELOAD list (framework, version 2.1, 22.12: a
+# drop-in folder that cannot be made, marked or removed is reported, and tried
+# again at the next run; version 2, 22.11: + the order of the parts; version 1:
+# 21.11)
 #
 # Several features load a library of their own into the SAME stock service
 # (02, 04 and 06: the Android Auto service). systemd takes only the LAST
@@ -52,13 +54,16 @@ fail() { echo "preload: !! $*"; FAILS=$((FAILS + 1)); }
 rw()   { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
 
 # (shell variables are global: every helper below uses names of its own)
-units() {       # every unit that has a part, or still has our drop-in
+units() {       # every unit that has a part, still has our drop-in, or a drop-in folder we made
     for un_p in "$BASE"/features/*/preload/*; do
         [ -f "$un_p" ] && echo "${un_p##*/}"
     done
     for un_f in "$SYSD"/*.d/"$NAME"; do
         [ -f "$un_f" ] || continue
         un_u=${un_f%/*}; un_u=${un_u##*/}; echo "${un_u%.d}"
+    done
+    for un_m in "$MADE"/*; do
+        [ -f "$un_m" ] && echo "${un_m##*/}"
     done
 }
 pre_of() {      # FILE -> the LD_PRELOAD it sets (its last one), empty if none
@@ -168,7 +173,9 @@ for u in $ALL; do
         if [ -e "$MADE/$u" ]; then
             if [ ! -d "$dir" ]; then rm -f "$MADE/$u"
             elif [ -z "$(ls -A "$dir" 2>/dev/null)" ]; then
-                rw; rmdir "$dir" && rm -f "$MADE/$u" && say "$u: removed $dir (made by the framework, now empty)"
+                rw
+                if rmdir "$dir"; then rm -f "$MADE/$u"; say "$u: removed $dir (made by the framework, now empty)"
+                else fail "$u: cannot remove $dir (made by the framework, now empty)"; fi
             fi
         fi
         continue
@@ -190,7 +197,9 @@ for u in $ALL; do
     [ -f "$dst" ] && [ "$(cat "$dst")" = "$text" ] && continue
     rw
     if [ ! -d "$dir" ]; then
-        if mkdir -p "$dir" && mkdir -p "$MADE" && : > "$MADE/$u"; then :; else fail "$u: cannot make $dir"; continue; fi
+        # the mark first: the undo must know that the folder is ours (touch, not ": >": in the NAC's shell a ":" that
+        # cannot write ends the whole script)
+        mkdir -p "$MADE" && touch "$MADE/$u" && mkdir -p "$dir" || { rm -f "$MADE/$u"; fail "$u: cannot make $dir"; continue; }
     fi
     if echo "$text" > "$dst.new" && chmod 644 "$dst.new" && mv -f "$dst.new" "$dst"; then
         say "$u: wrote $dst - LD_PRELOAD=$libs (takes effect when the service starts)"
