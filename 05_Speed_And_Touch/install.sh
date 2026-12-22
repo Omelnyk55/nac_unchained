@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 05 Speed and touch - installer (version 2: + Android Auto at 60)
+# NAC UNCHAINED - 05 Speed and touch - installer (version 3, 22.12: every file is
+# copied whole or not at all, compared; version 2: + Android Auto at 60)
 # Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
 #     sh 05_Speed_And_Touch/install.sh [--reset] [--no-reboot]
 # What it does (switches in /opt/nac-unchained/features/05-speed-touch/config):
@@ -37,6 +38,21 @@ done
 
 say() { echo "[NAC UNCHAINED/05] $*"; }
 die() { echo "[NAC UNCHAINED/05] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts, units and rules): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
+copy_bin() {    # copy_bin NAME: a program of bin/ -> the feature folder: whole or not at all
+    cb_to=${FEAT:?}/$1
+    cp "$HERE/bin/$1" "$cb_to.new" && cmp -s "$HERE/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
+        { rm -f "$cb_to.new"; die "cannot copy $1 (no room in /opt?)"; }
+}
+config2() {     # a version 1 config (before Android Auto at 60) as version 2: your values stay, the new switch is added
+    sed 's/\r$//; s/^CONFIG_VERSION=1$/CONFIG_VERSION=2/' "$FEAT/config"
+    grep -q '^AA_60FPS=' "$FEAT/config" || { echo; sed -n '/^# Android Auto at 60/,$p' "$HERE/payload/config" | sed 's/\r$//'; }
+}
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -f "$HERE/payload/feature-apply.sh" ] || die "payload/ not found next to install.sh"
@@ -59,19 +75,16 @@ for f in "$HERE"/payload/*; do
             say "keeping your existing $FEAT/config (use --reset to overwrite)"; continue
         fi
         if grep -q '^CONFIG_VERSION=1' "$FEAT/config"; then
-            # version 1 (before Android Auto at 60): your values stay, the new switch is added
-            sed -i 's/\r$//; s/^CONFIG_VERSION=1$/CONFIG_VERSION=2/' "$FEAT/config"
-            grep -q '^AA_60FPS=' "$FEAT/config" ||
-                { echo; sed -n '/^# Android Auto at 60/,$p' "$f" | sed 's/\r$//'; } >> "$FEAT/config"
+            config2 > "$FEAT/config.new"
+            config2 | cmp -s - "$FEAT/config.new" && mv -f "$FEAT/config.new" "$FEAT/config" ||
+                { rm -f "${FEAT:?}/config.new"; die "cannot update $FEAT/config (no room in /opt?) - your settings stay as they were"; }
             say "your $FEAT/config kept and updated to version 2: added AA_60FPS (use --reset to overwrite)"; continue
         fi
         say "your $FEAT/config is from another version - replacing it"
     fi
-    cp "$f" "$FEAT/$n" || die "cannot copy $n"
-    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts, units and rules
+    copy_in "$f" "$n"
 done
-cp "$HERE/bin/nacu05-touchd" "$FEAT/nacu05-touchd.new" && mv -f "$FEAT/nacu05-touchd.new" "$FEAT/nacu05-touchd" ||
-    die "cannot copy nacu05-touchd"
+copy_bin nacu05-touchd
 chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/touchd-run.sh" "$FEAT/nacu05-touchd"
 rm -f "$FEAT/DISABLED"
 say "feature files copied to $FEAT"

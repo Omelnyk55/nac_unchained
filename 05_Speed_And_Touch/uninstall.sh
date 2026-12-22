@@ -26,10 +26,14 @@ say() { echo "[NAC UNCHAINED/05] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the one from this folder
+# (whole or not at all; without DISABLED it would apply the feature again instead of undoing it)
 if [ ! -f "$FEAT/feature-apply.sh" ]; then
-    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/feature-apply.sh" && sed -i 's/\r$//' "$FEAT/feature-apply.sh"
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+          say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 05 stays as it is."; exit 1; }
 fi
-touch "$FEAT/DISABLED"
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 05 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then

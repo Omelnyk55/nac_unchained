@@ -1,7 +1,8 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 05 Speed and touch - check-clean.sh (version 2.1, 18.12: + the library of 44.06.44.22;
-# version 2, 19.11: + Android Auto library)
+# NAC UNCHAINED - 05 Speed and touch - check-clean.sh (version 2.2, 22.12: grep -x only with -F - the NAC's
+# grep finds nothing without it; our own link is not called another's; version 2.1, 18.12: + the library of
+# 44.06.44.22; version 2, 19.11: + Android Auto library)
 # READ-ONLY: does feature 05 leave anything on this NAC? Run as root after
 # uninstall.sh and a reboot (or any time - it only reports):
 #     sh 05_Speed_And_Touch/check-clean.sh
@@ -62,7 +63,7 @@ if [ "$m" = "$FR_MD5" ]; then
     ok "$FR = stock (md5 as in the 44.07.33.32 dump)"
 elif grep -q 'NACU' "$FR" 2>/dev/null; then
     left "$FR still has our line: $(grep -n 'NACU' "$FR")"
-elif [ "$(grep -cx '  newFramerate="2"' "$FR" 2>/dev/null)" = 1 ]; then
+elif [ "$(grep -cxF '  newFramerate="2"' "$FR" 2>/dev/null)" = 1 ]; then
     info "$FR: the default line is stock and there is no NACU line, but the md5 $m is not the one of the 44.07.33.32 dump (another firmware?)"
 else
     left "$FR: neither the stock nor our default line (md5 ${m:-none})"
@@ -104,7 +105,8 @@ if [ ! -e "$WANTS_DIR" ]; then
 elif [ -z "$(ls -A "$WANTS_DIR" 2>/dev/null)" ]; then
     left "$WANTS_DIR is there and empty (our install made it)"
 else
-    info "$WANTS_DIR is there with: $(ls -A "$WANTS_DIR" | tr '\n' ' ')- not from 05"
+    more=$(ls -A "$WANTS_DIR" | grep -v -x -F nacu-touchd.service | tr '\n' ' ')
+    [ -z "$more" ] || info "$WANTS_DIR is there with: $more- not from 05"
 fi
 absent /opt/nac-unchained/features/05-speed-touch "the feature folder"
 if [ -d "$BKP" ]; then

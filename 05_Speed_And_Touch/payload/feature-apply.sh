@@ -1,8 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 05 Speed and touch - feature-apply.sh (version 3.1, 18.12: the
-# Android Auto library of firmware 44.06.44.22 too; version 3: + Android
-# Auto at 60; version 2: the mode from ls -l - the NAC has no stat)
+# NAC UNCHAINED - 05 Speed and touch - feature-apply.sh (version 3.2, 22.12: every
+# file whole or not at all on a full disk, a config edited on Windows; version
+# 3.1, 18.12: the Android Auto library of firmware 44.06.44.22 too; version 3:
+# + Android Auto at 60; version 2: the mode from ls -l - the NAC has no stat)
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo according to ./config
 #     sh feature-apply.sh --status   only report, change nothing
@@ -76,7 +77,7 @@ fi
 MOUNTS=$R/proc/mounts
 
 FULL_FRAME_RATE=1; FAST_TOUCH=1; HOLD_FRAMES=0; AA_60FPS=1
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 CFG="FULL_FRAME_RATE=$FULL_FRAME_RATE FAST_TOUCH=$FAST_TOUCH HOLD_FRAMES=$HOLD_FRAMES AA_60FPS=$AA_60FPS"
 DIS=no
 if [ -e "$D/DISABLED" ]; then FULL_FRAME_RATE=0; FAST_TOUCH=0; AA_60FPS=0; DIS=yes; fi
@@ -85,10 +86,20 @@ say() { echo "$ID: $*"; }
 fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
 changed=0; FAILS=0; RATE_CHANGED=0
 rw() { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
-put() {   # put <source> <target> <mode>
+put() {   # put <source> <target> <mode>: whole or not at all - a new file next to it, compared, then swapped in
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    rw
-    cp "$1" "$2" && chmod "$3" "$2" && say "installed $2"
+    rw; pu_n=$2.nacu05-new
+    if cp "$1" "$pu_n" 2>/dev/null && cmp -s "$1" "$pu_n" && chmod "$3" "$pu_n" && mv -f "$pu_n" "$2"; then say "installed $2"
+    else rm -f "$pu_n"; fail "cannot install $2"; fi
+}
+backup() {   # backup <stock file>: its emergency copy as first seen, whole or none; non-zero: it could not be saved
+             # (sync here and before the changed file is swapped in: the copy is in /opt, another partition than the
+             # file - without it a power loss could leave the file changed and its copy empty)
+    b="$BKP/$(basename "$1")"
+    [ -f "$b" ] && return 0
+    mkdir -p "$BKP" && cp -p "$1" "$b.part" 2>/dev/null && cmp -s "$1" "$b.part" && sync && mv -f "$b.part" "$b" && return 0
+    rm -f "$b.part"; rmdir "$BKP" 2>/dev/null
+    fail "cannot save a copy of $1 in $BKP (no room in /opt?) - it stays as it is"; return 1
 }
 present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
 
@@ -105,12 +116,16 @@ mode_of() {   # the permission bits as 3 octal digits, from ls -l (the NAC has n
             s = s d }
         print s }'
 }
+fr_new() {   # fr_new <line now> <new line>: the script with only that one line exchanged
+    awk -v a="$1" -v b="$2" '!done && $0 == a { print b; done = 1; next } { print }' "$FR"
+}
 fr_set() {   # fr_set <line now> <new line>: only that one line, file replaced atomically, same mode
+             # (the NAC's awk does not report a write that failed: the new file is compared with that text once more)
     tmp=$FR.nacu05-tmp
     mode=$(mode_of "$FR")
     case "$mode" in [0-7][0-7][0-7]) ;; *) mode=555 ;; esac
-    awk -v a="$1" -v b="$2" '!done && $0 == a { print b; done = 1; next } { print }' "$FR" > "$tmp" &&
-        chmod "$mode" "$tmp" && mv -f "$tmp" "$FR" && return 0
+    fr_new "$1" "$2" > "$tmp" && [ -s "$tmp" ] && fr_new "$1" "$2" | cmp -s - "$tmp" &&
+        chmod "$mode" "$tmp" && sync && mv -f "$tmp" "$FR" && return 0
     rm -f "$tmp"
     return 1
 }
@@ -138,7 +153,7 @@ aal_set() {   # aal_set <octal byte> <window md5 expected after>: in a copy, che
     # opened read-write (1<>, never truncated), after seeking to the byte
     printf "$1" | dd bs=1 seek="$AAL_OFF" 1<>"$tmp" 2>/dev/null
     if [ "$(win_md5 "$tmp" "$AAL_WIN")" = "$2" ] && [ "$(fsize "$tmp")" = "$AAL_SIZE" ]; then
-        chmod "$mode" "$tmp" && mv -f "$tmp" "$AAL" && return 0
+        chmod "$mode" "$tmp" && sync && mv -f "$tmp" "$AAL" && return 0
     fi
     rm -f "$tmp"
     return 1
@@ -168,9 +183,10 @@ if [ "$FULL_FRAME_RATE" = 1 ]; then
         ours) ;;
         stock)
             rw
-            mkdir -p "$BKP" && [ -f "$BKP/ovip-sys-framerate-reduction.sh" ] || cp -p "$FR" "$BKP/" 2>/dev/null
-            if fr_set "$FR_STOCK" "$FR_OURS"; then say "frame rate: every refresh of the screen (49 Hz) - $FR"; RATE_CHANGED=1
-            else fail "cannot change $FR - the frame rate stays stock"; fi ;;
+            if backup "$FR"; then
+                if fr_set "$FR_STOCK" "$FR_OURS"; then say "frame rate: every refresh of the screen (49 Hz) - $FR"; RATE_CHANGED=1
+                else fail "cannot change $FR - the frame rate stays stock"; fi
+            fi ;;
         missing) fail "$FR not found - the frame rate part is not applied" ;;
         other) fail "$FR: the default frame-rate line is not the known stock one (someone else's change?) - left as it is" ;;
     esac
@@ -190,22 +206,28 @@ fi
 if [ "$FAST_TOUCH" = 1 ]; then
     put "$D/61-nacu-fasttouch.rules" "$RULE" 644
     put "$D/$UNIT" "$UNIT_DST" 644
-    if [ ! -d "$WANTS_DIR" ]; then
-        rw; mkdir -p "$WANTS_DIR" && : > "$MADE_WANTS"
+    if [ ! -d "$WANTS_DIR" ]; then      # (the mark first: the undo must know that the folder is ours)
+        rw; touch "$MADE_WANTS" && mkdir -p "$WANTS_DIR" || { rm -f "$MADE_WANTS"; fail "cannot make $WANTS_DIR"; }
     fi
     if [ ! -L "$WANTS" ] && [ ! -e "$WANTS" ]; then
-        rw; ln -s "../$UNIT" "$WANTS" && say "enabled $UNIT (starts before the compositor; active after a reboot)"
+        rw
+        if ln -s "../$UNIT" "$WANTS"; then say "enabled $UNIT (starts before the compositor; active after a reboot)"
+        else fail "cannot make the link $WANTS - the touch relay will not start"; fi
     fi
 else
     for f in "$WANTS" "$UNIT_DST" "$RULE"; do
         [ -e "$f" ] || [ -L "$f" ] || continue
-        rw; rm -f "$f"; say "$([ "$DIS" = yes ] && echo DISABLED || echo FAST_TOUCH=0) - removed $f"
+        rw; rm -f "$f"
+        if [ -e "$f" ] || [ -L "$f" ]; then fail "cannot remove $f"
+        else say "$([ "$DIS" = yes ] && echo DISABLED || echo FAST_TOUCH=0) - removed $f"; fi
     done
     if [ -e "$MADE_WANTS" ]; then          # only a folder this feature made, and only when empty
         if [ ! -d "$WANTS_DIR" ]; then
             rm -f "$MADE_WANTS"
         elif [ -z "$(ls -A "$WANTS_DIR" 2>/dev/null)" ]; then
-            rw; rmdir "$WANTS_DIR" && rm -f "$MADE_WANTS" && say "removed $WANTS_DIR (made by this feature, now empty)"
+            rw
+            if rmdir "$WANTS_DIR"; then rm -f "$MADE_WANTS"; say "removed $WANTS_DIR (made by this feature, now empty)"
+            else fail "cannot remove $WANTS_DIR (made by this feature, now empty)"; fi
         fi
     fi
 fi
@@ -225,9 +247,10 @@ else
                     fail "less than 4 MB free next to $AAL - Android Auto stays at 30"
                 else
                     rw
-                    mkdir -p "$BKP" && [ -f "$BKP/libAndroidAutoAppLogic.so" ] || cp -p "$AAL" "$BKP/" 2>/dev/null
-                    if aal_set '\002' "$AAL_WIN_OURS"; then say "Android Auto: asks the phone for 60 pictures per second (after a reboot) - $AAL"
-                    else fail "cannot change $AAL - Android Auto stays at 30"; fi
+                    if backup "$AAL"; then
+                        if aal_set '\002' "$AAL_WIN_OURS"; then say "Android Auto: asks the phone for 60 pictures per second (after a reboot) - $AAL"
+                        else fail "cannot change $AAL - Android Auto stays at 30"; fi
+                    fi
                 fi ;;
             missing) fail "$AAL not found - the Android Auto part is not applied" ;;
             other) fail "$AAL: not the known stock bytes at that place (another firmware, or someone else's change?) - left as it is" ;;

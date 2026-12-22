@@ -10,7 +10,7 @@
 D=$(cd "$(dirname "$0")" && pwd)
 T=${NACU_TMP:-/tmp}
 FAST_TOUCH=1; HOLD_FRAMES=0
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 [ -e "$D/DISABLED" ] && exit 0
 [ "$FAST_TOUCH" = 1 ] || exit 0
 case "$HOLD_FRAMES" in [0-9]) ;; *) HOLD_FRAMES=0 ;; esac
