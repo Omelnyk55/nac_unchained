@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - uninstaller (version 1.0.1, 07.12: the words
+# NAC UNCHAINED - 09 Themes Menus - uninstaller (version 1.0.2, 22.12: an undo that
+# cannot start - no room in /opt - is said; version 1.0.1, 07.12: the words
 # of the other features; what it does is unchanged; version 1, 01.12)
 # Run as root ON THE NAC:   sh 09_Themes_Menus/uninstall.sh [--no-reboot]
 # Removes only this feature's own files: our two units and their links in
@@ -29,12 +30,17 @@ say() { echo "[NAC UNCHAINED/09] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (scripts missing there): undo with the scripts of this folder
+# (whole or not at all: a cut one would run here and at every boot)
 for s in feature-apply.sh apply.sh; do
-    if [ ! -f "$FEAT/$s" ]; then
-        mkdir -p "$FEAT" && cp "$HERE/payload/$s" "$FEAT/$s" && sed -i 's/\r$//' "$FEAT/$s"
-    fi
+    [ -f "$FEAT/$s" ] && continue
+    mkdir -p "$FEAT" && cp "$HERE/payload/$s" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/$s" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/$s" && continue
+    rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+    say "!! cannot copy $s to $FEAT (no room in /opt?) - nothing was undone, 09 stays as it is."
+    exit 1
 done
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 09 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # our units and links away: nothing of 09 at the next boot
 sh "$FEAT/apply.sh" undo; rc2=$?          # the mounts of this boot away (lazily when in use)
 sh "$FEAT/feature-apply.sh" --status

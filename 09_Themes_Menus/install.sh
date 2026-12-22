@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 09 Themes Menus - installer (version 1.1, 18.12: the stock theme
+# NAC UNCHAINED - 09 Themes Menus - installer (version 1.2, 22.12: every file is
+# copied whole or not at all, compared; version 1.1, 18.12: the stock theme
 # module of firmware 44.06.44.22 is known too - stock.md5 lists one a firmware - and
 # the firmware is shown and the yes asked (_framework/fw-detect.sh); version 1.0.1, 07.12: the output
 # in the style of the other features - the selfcheck in two lines, what to see
@@ -117,9 +118,13 @@ mkdir -p "$FEAT/state" "$FEAT/stock" || die "cannot make $FEAT"
 touch "$FEAT/DISABLED" || die "cannot write in $FEAT"
 die() { echo "[NAC UNCHAINED/09] ERROR: $* - 09 stays switched off (DISABLED); run install.sh again or uninstall.sh" >&2; exit 1; }
 for f in $TEXT $BIN payload.md5; do
-    cp "$PL/$f" "$FEAT/$f.nacu09-new" || { rm -f "$FEAT/$f.nacu09-new"; die "cannot copy $f"; }
-    case " $BIN " in *" $f "*) ;; *) sed -i 's/\r$//' "$FEAT/$f.nacu09-new" ;; esac
-    mv -f "$FEAT/$f.nacu09-new" "$FEAT/$f" || die "cannot copy $f"
+    # whole or not at all (compared: the NAC's sed does not report a write that failed on a full disk)
+    to=${FEAT:?}/$f
+    cp "$PL/$f" "$to.nacu09-new" &&
+        case " $BIN " in
+            *" $f "*) cmp -s "$PL/$f" "$to.nacu09-new" ;;
+            *) sed -i 's/\r$//' "$to.nacu09-new" && sed 's/\r$//' "$PL/$f" | cmp -s - "$to.nacu09-new" ;;
+        esac && mv -f "$to.nacu09-new" "$to" || { rm -f "$to.nacu09-new"; die "cannot copy $f (no room in /opt?)"; }
 done
 chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/apply.sh" "$FEAT/selfcheck.sh" "$FEAT/confirm.sh"
 chmod 644 "$FEAT/nacu09-pixelwrap.so" "$FEAT/nacu09-nscall.so" "$FEAT/SETTINGS_0013SkinLogic.qml"
