@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 04 Cluster navigation from the phone - installer (version 3,
+# NAC UNCHAINED - 04 Cluster navigation from the phone - installer (version 4,
+# 22.12: every file is copied whole or not at all, compared; version 3,
 # 21.11: the frame tap goes into the Android Auto service through the shared
 # LD_PRELOAD list of the framework - it adds up with feature 02; an older 04
 # is taken over: its own drop-in is removed. Version 2, 20.11: stops with
@@ -34,6 +35,17 @@ done
 
 say() { echo "[NAC UNCHAINED/04] $*"; }
 die() { echo "[NAC UNCHAINED/04] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts and units): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
+copy_bin() {    # copy_bin NAME: a program or a library of bin/ -> the feature folder: whole or not at all
+    cb_to=${FEAT:?}/$1
+    cp "$HERE/bin/$1" "$cb_to.new" && cmp -s "$HERE/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
+        { rm -f "$cb_to.new"; die "cannot copy $1 (no room in /opt?)"; }
+}
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -f "$HERE/payload/feature-apply.sh" ] || die "payload/ not found next to install.sh"
@@ -69,11 +81,10 @@ for f in "$HERE"/payload/*; do
         fi
         say "your $FEAT/config is from another version - replacing it"
     fi
-    cp "$f" "$FEAT/$n" || die "cannot copy $n"
-    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts and units
+    copy_in "$f" "$n"
 done
 for b in nacu-clusternav libnacu04aa.so libnacu04nomap.so; do
-    cp "$HERE/bin/$b" "$FEAT/$b.new" && mv -f "$FEAT/$b.new" "$FEAT/$b" || die "cannot copy $b"
+    copy_bin "$b"
 done
 # the Android Auto service (user conaap) must read the frame tap and the navigation
 # (user stdOVIPuser) its hook; the program runs from here

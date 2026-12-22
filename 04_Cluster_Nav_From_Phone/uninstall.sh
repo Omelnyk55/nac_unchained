@@ -1,7 +1,8 @@
 #!/bin/sh
 # ============================================================================
 # NAC UNCHAINED - 04 Cluster navigation from the phone - uninstaller
-# (version 4, 22.11: a framework without preload-sync.sh is put back for the
+# (version 5, 22.12: an undo that cannot start - no room in /opt - is said;
+# version 4, 22.11: a framework without preload-sync.sh is put back for the
 # undo; version 3, 21.11: + the shared LD_PRELOAD list: our part goes, and the
 # framework writes the list again without it - also after an older 04;
 # version 2, 20.11: reports what could not be undone)
@@ -32,8 +33,12 @@ say() { echo "[NAC UNCHAINED/04] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the one from this folder
+# (whole or not at all: a cut one would run here and at every boot)
 if [ ! -f "$FEAT/feature-apply.sh" ]; then
-    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/feature-apply.sh" && sed -i 's/\r$//' "$FEAT/feature-apply.sh"
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+          say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 04 stays as it is."; exit 1; }
 fi
 # ... and one whose framework lost preload-sync.sh while the shared list still names our
 # library: the framework of this copy is put back - only it takes the library out of the list
@@ -43,7 +48,8 @@ if [ ! -f "$BASE/preload-sync.sh" ] && grep -qF "/features/04-cluster-nav/" "$SH
     say "the framework's preload-sync.sh is missing - the framework of this copy is put back for the undo"
     sh "$ROOT/_framework/install-framework.sh"
 fi
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 04 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # stops the program, removes our files from /etc
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then

@@ -11,7 +11,7 @@
 D=$(cd "$(dirname "$0")" && pwd)
 T=${NACU_TMP:-/tmp}
 ZOOM=0.71; EDGE=clamp; KEEP_VIDEO=1; ONLY_OFF_SCREEN=1; HIDE_UNMAPPED=1; EXTRA=""
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 # switched off: also on the boot that switches it off (the start of this unit
 # may already be planned before the boot hook removed it)
 [ -e "$D/DISABLED" ] && exit 0

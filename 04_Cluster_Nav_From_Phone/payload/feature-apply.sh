@@ -1,7 +1,9 @@
 #!/bin/sh
 # ============================================================================
 # NAC UNCHAINED - 04 Cluster navigation from the phone - feature-apply.sh
-# (version 6, 18.12: the navigation libraries of NAC 44.06.44.22 are known too -
+# (version 7, 22.12: our files in /etc whole or not at all on a full disk, a
+# config edited on Windows;
+# version 6, 18.12: the navigation libraries of NAC 44.06.44.22 are known too -
 # libnacu04nomap.so 2 knows their signal numbers;
 # version 5, 22.11: switching off on a NAC without the framework - an
 # uninstall when nothing is installed - is no failure any more;
@@ -74,11 +76,11 @@ say() { echo "$ID: $*"; }
 fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
 rw() { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
 present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
-put() {   # put <source> <target> <mode>
+put() {   # put <source> <target> <mode>: whole or not at all - a new file next to it, compared, then swapped in
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    rw
-    if cp "$1" "$2" 2>/dev/null && chmod "$3" "$2"; then say "installed $2"
-    else fail "cannot install $2"; fi
+    rw; pu_n=$2.nacu04-new
+    if cp "$1" "$pu_n" 2>/dev/null && cmp -s "$1" "$pu_n" && chmod "$3" "$pu_n" && mv -f "$pu_n" "$2"; then say "installed $2"
+    else rm -f "$pu_n"; fail "cannot install $2"; fi
 }
 nav_known() {  # are the navigation libraries the ones the hook was made for?
     [ -f "$NAV_AFW" ] && [ -f "$NAV_LOGIC" ] || return 1
@@ -133,14 +135,16 @@ drop_dir() {   # drop_dir <folder> <marker>: only a folder this feature made, an
     if [ ! -d "$1" ]; then
         rm -f "$2"
     elif [ -z "$(ls -A "$1" 2>/dev/null)" ]; then
-        rw; rmdir "$1" && rm -f "$2" && say "DISABLED - removed $1 (made by this feature, now empty)"
+        rw
+        if rmdir "$1"; then rm -f "$2"; say "DISABLED - removed $1 (made by this feature, now empty)"
+        else fail "cannot remove $1 (made by this feature, now empty)"; fi
     fi
 }
 
 if [ "$1" = "--status" ]; then
     # the settings the map program gets at its next start (clusternav-run.sh reads the same file)
     ZOOM=0.71; EDGE=clamp; KEEP_VIDEO=1; ONLY_OFF_SCREEN=1; HIDE_UNMAPPED=1; EXTRA=""
-    [ -r "$D/config" ] && . "$D/config"
+    [ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
     say "state: $([ -e "$D/DISABLED" ] && echo "DISABLED (switched off)" || echo "on")"
     say "  config: ZOOM=$ZOOM EDGE=$EDGE KEEP_VIDEO=$KEEP_VIDEO ONLY_OFF_SCREEN=$ONLY_OFF_SCREEN HIDE_UNMAPPED=$HIDE_UNMAPPED EXTRA=\"$EXTRA\" ($D/config)"
     if [ -f "$SHARED" ] && grep -qF "$TAPLIB" "$SHARED"; then sh_t="in it"; else sh_t="NOT in it"; fi
@@ -201,17 +205,17 @@ else
     put "$D/$UNIT" "$UNIT_DST" 644
     if [ ! -L "$UNIT_WANTS" ] && [ ! -e "$UNIT_WANTS" ]; then
         rw
-        if [ ! -d "$WANTSDIR" ]; then mkdir -p "$WANTSDIR" && : > "$MADE_WANTS"; fi
+        [ -d "$WANTSDIR" ] || { touch "$MADE_WANTS" && mkdir -p "$WANTSDIR"; } || rm -f "$MADE_WANTS"   # (the mark first: the undo must know it is ours)
         if ln -s "../$UNIT" "$UNIT_WANTS" 2>/dev/null; then say "enabled $UNIT"
         else fail "cannot enable $UNIT ($UNIT_WANTS)"; fi
     fi
     # ---- no "Area not mapped" on the cluster while our map is there ----
     HIDE_UNMAPPED=1
-    [ -r "$D/config" ] && . "$D/config"
+    [ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"
     if [ "$HIDE_UNMAPPED" = 1 ] && [ -f "$D/libnacu04nomap.so" ] && [ -f "$D/nacu04-nomap.conf" ]; then
         if nav_known; then
             if [ ! -d "$NAVDROPDIR" ]; then
-                rw; mkdir -p "$NAVDROPDIR" && : > "$MADE_NAVDIR" || fail "cannot make $NAVDROPDIR"
+                rw; touch "$MADE_NAVDIR" && mkdir -p "$NAVDROPDIR" || { rm -f "$MADE_NAVDIR"; fail "cannot make $NAVDROPDIR"; }
             fi
             [ -d "$NAVDROPDIR" ] && put "$D/nacu04-nomap.conf" "$NAVDROP" 644
         else
