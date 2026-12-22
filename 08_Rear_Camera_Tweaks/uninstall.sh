@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 08 Rear Camera Tweaks - uninstaller (version 1, 08.12.2026)
+# NAC UNCHAINED - 08 Rear Camera Tweaks - uninstaller (version 2, 22.12.2026: an
+# undo that cannot start - no room in /opt - is said; version 1, 08.12.2026)
 # Run as root ON THE NAC:   sh 08_Rear_Camera_Tweaks/uninstall.sh [--no-reboot]
 # Removes only this feature's own files: its part of the shared LD_PRELOAD list of
 # parkaid, its two units and their links in oip-cpi-mandatory.target.wants (the
@@ -28,8 +29,12 @@ say() { echo "[NAC UNCHAINED/08] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the one from this folder
+# (whole or not at all: a cut one would run here and at every boot)
 if [ ! -f "$FEAT/feature-apply.sh" ]; then
-    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/feature-apply.sh" && sed -i 's/\r$//' "$FEAT/feature-apply.sh"
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+          say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 08 stays as it is."; exit 1; }
 fi
 # ... and one whose framework lost preload-sync.sh while the shared list still names our
 # library: the framework of this copy is put back - only it takes the library out of the list
@@ -39,7 +44,8 @@ if [ ! -f "$BASE/preload-sync.sh" ] && grep -qF "/features/$ID/" "$SHARED" 2>/de
     say "the framework's preload-sync.sh is missing - the framework of this copy is put back for the undo"
     sh "$ROOT/_framework/install-framework.sh"
 fi
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 08 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # units and links away (the guard stops), our part out of the list
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then

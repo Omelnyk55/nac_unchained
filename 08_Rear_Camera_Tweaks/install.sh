@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 08 Rear Camera Tweaks - installer (version 2, 18.12.2026: the
+# NAC UNCHAINED - 08 Rear Camera Tweaks - installer (version 3, 22.12.2026: every
+# file is copied whole or not at all, compared; version 2, 18.12.2026: the
 # firmware 44.06.44.22 too; version 1, 08.12.2026)
 # Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
 #     sh 08_Rear_Camera_Tweaks/install.sh [--reset] [--no-reboot]
@@ -146,6 +147,12 @@ mkdir -p "$FEAT/state" || die "cannot make $FEAT"
 # framework's boot hook finds the feature DISABLED and switches nothing of it on
 touch "$FEAT/DISABLED" || die "cannot write in $FEAT"
 die() { echo "[NAC UNCHAINED/08] ERROR: $* - 08 stays switched off (DISABLED); run install.sh again or uninstall.sh" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings: whole or not
+                # at all (compared: the NAC's sed does not report a write that failed on a full disk)
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.nacu08-new" && sed -i 's/\r$//' "$ci_to.nacu08-new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.nacu08-new" &&
+        mv -f "$ci_to.nacu08-new" "$ci_to" || { rm -f "$ci_to.nacu08-new"; die "cannot copy ${1##*/} (no room in /opt?)"; }
+}
 # the list and our QML of firmware $FW under the names the boot and feature-apply.sh read; payload.md5
 # with their MD5 in the lines of those names (for 44.07.33.32 it stays the package's)
 for f in $TEXT; do
@@ -153,8 +160,7 @@ for f in $TEXT; do
         DRIVE_0158SkinLogic.qml|stock.md5) src=${f%.*}$SFX.${f##*.} ;;
         *) src=$f ;;
     esac
-    cp "$PL/$src" "$FEAT/$f.nacu08-new" && sed -i 's/\r$//' "$FEAT/$f.nacu08-new" && mv -f "$FEAT/$f.nacu08-new" "$FEAT/$f" ||
-        { rm -f "$FEAT/$f.nacu08-new"; die "cannot copy $src"; }
+    copy_in "$PL/$src" "$f"
 done
 qs=$(listed "$PL/payload.md5" "DRIVE_0158SkinLogic$SFX.qml"); ss=$(listed "$PL/payload.md5" "stock$SFX.md5")
 [ -n "$qs" ] && [ -n "$ss" ] || die "payload/payload.md5 does not list the files of firmware $FW"
@@ -166,8 +172,7 @@ if [ -f "$FEAT/config" ] && [ "$RESET" = 0 ] && tr -d '\r' < "$FEAT/config" | gr
     say "keeping your existing $FEAT/config (use --reset to overwrite)"
 else
     [ -f "$FEAT/config" ] && [ "$RESET" = 0 ] && say "your $FEAT/config is from another version - replacing it"
-    cp "$PL/config" "$FEAT/config.nacu08-new" && sed -i 's/\r$//' "$FEAT/config.nacu08-new" && mv -f "$FEAT/config.nacu08-new" "$FEAT/config" ||
-        { rm -f "$FEAT/config.nacu08-new"; die "cannot copy config"; }
+    copy_in "$PL/config" config
 fi
 cp "$HERE/bin/libnacu08cam.so" "$FEAT/libnacu08cam.so.nacu08-new" && mv -f "$FEAT/libnacu08cam.so.nacu08-new" "$FEAT/libnacu08cam.so" ||
     { rm -f "$FEAT/libnacu08cam.so.nacu08-new"; die "cannot copy libnacu08cam.so"; }
