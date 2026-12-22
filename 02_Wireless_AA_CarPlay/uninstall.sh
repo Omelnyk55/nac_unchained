@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto - uninstaller (version 2, 22.11: a
+# NAC UNCHAINED - 02 Wireless Android Auto - uninstaller (version 3, 22.12: an
+# undo that cannot start - no room in /opt - is said; version 2, 22.11: a
 # framework without preload-sync.sh is put back for the undo; version 1, 21.11)
 # Run as root ON THE NAC:   sh 02_Wireless_AA_CarPlay/uninstall.sh [--no-reboot]
 # Stops the watchers (they take their firewall rules out: the two of Android
@@ -28,15 +29,20 @@ say() { echo "[NAC UNCHAINED/02] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the one from this folder
+# (whole or not at all: a cut one would run here and at every boot)
 if [ ! -f "$FEAT/feature-apply.sh" ]; then
-    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/feature-apply.sh" && sed -i 's/\r$//' "$FEAT/feature-apply.sh"
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+          say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 02 stays as it is."; exit 1; }
 fi
-if [ ! -f "$FEAT/wireless-cp-run.sh" ] && [ -f "$HERE/payload/wireless-cp-run.sh" ]; then
-    cp "$HERE/payload/wireless-cp-run.sh" "$FEAT/wireless-cp-run.sh" && sed -i 's/\r$//' "$FEAT/wireless-cp-run.sh"
-fi
-if [ ! -f "$FEAT/wireless-aa-run.sh" ] && [ -f "$HERE/payload/wireless-aa-run.sh" ]; then
-    cp "$HERE/payload/wireless-aa-run.sh" "$FEAT/wireless-aa-run.sh" && sed -i 's/\r$//' "$FEAT/wireless-aa-run.sh"
-fi
+# these two only take our firewall rules out at once (the rules are in the RAM: a reboot does it too) - without room for
+# them the undo goes on
+for s in wireless-cp-run.sh wireless-aa-run.sh; do
+    if [ -f "$FEAT/$s" ] || [ ! -f "$HERE/payload/$s" ]; then continue; fi
+    cp "$HERE/payload/$s" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" && sed 's/\r$//' "$HERE/payload/$s" | cmp -s - "$FEAT/new" &&
+        mv -f "$FEAT/new" "$FEAT/$s" || { rm -f "${FEAT:?}/new"; say "note: no room for $s in $FEAT - our firewall rules go with the reboot"; }
+done
 # ... and one whose framework lost preload-sync.sh while the shared list still names our
 # library: the framework of this copy is put back - only it takes the library out of the list
 # (it goes again at the end when no feature is left)
@@ -45,7 +51,8 @@ if [ ! -f "$BASE/preload-sync.sh" ] && grep -qF "/features/02-wireless-aa/" "$SH
     say "the framework's preload-sync.sh is missing - the framework of this copy is put back for the undo"
     sh "$ROOT/_framework/install-framework.sh"
 fi
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 02 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # stops the watcher, removes our files from /etc and our part
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then

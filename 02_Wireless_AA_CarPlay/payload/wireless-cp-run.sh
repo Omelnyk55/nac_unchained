@@ -180,7 +180,7 @@ CP_BT_GRACE=10
 CP_FIRST_WAIT=60
 BT_OFF=1
 BT_ON_DELAY=3
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 case "$CP_RESTART_MAX" in ''|*[!0-9]*) CP_RESTART_MAX=2 ;; esac
 case "$CP_RESTART_GAP" in ''|*[!0-9]*) CP_RESTART_GAP=30 ;; esac
 case "$CP_STEP" in ''|*[!0-9]*|0) CP_STEP=5 ;; esac

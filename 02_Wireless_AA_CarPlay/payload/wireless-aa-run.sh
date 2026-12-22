@@ -233,7 +233,7 @@ AP_RETURN_WAIT=60                       # seconds the hotspot gets to come up af
 AP_RETURN_MAX=3                         # at most so many returns (and starts of the services) while the watcher runs
 BT_OFF=1                                # 1: Bluetooth off while a wireless session of ours runs (version 11)
 BT_ON_DELAY=3                           # seconds after the end of that session before Bluetooth is switched on again
-[ -r "$D/config" ] && . "$D/config"
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
 case "$PORT" in ''|*[!0-9]*) PORT=5277 ;; esac
 { [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } 2>/dev/null || PORT=5277
 [ "$STARTUP_WAIT" = 0 ] || STARTUP_WAIT=1

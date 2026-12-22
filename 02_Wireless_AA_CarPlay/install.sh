@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto - installer (version 2, 22.11: an
+# NAC UNCHAINED - 02 Wireless Android Auto - installer (version 3, 22.12: every
+# file is copied whole or not at all, compared; version 2, 22.11: an
 # update over a running 02 puts new files in place and restarts the watcher;
 # version 1, 21.11)
 # Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
@@ -47,6 +48,17 @@ done
 
 say() { echo "[NAC UNCHAINED/02] $*"; }
 die() { echo "[NAC UNCHAINED/02] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts and units): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
+copy_bin() {    # copy_bin NAME: a program or a library of bin/ -> the feature folder: whole or not at all
+    cb_to=${FEAT:?}/$1
+    cp "$HERE/bin/$1" "$cb_to.new" && cmp -s "$HERE/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
+        { rm -f "$cb_to.new"; die "cannot copy $1 (no room in /opt?)"; }
+}
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -f "$HERE/payload/feature-apply.sh" ] && [ -f "$HERE/payload/wireless-aa-run.sh" ] || die "payload/ not found next to install.sh"
@@ -83,11 +95,11 @@ for f in "$HERE"/payload/*; do
     fi
     # a new file put in place (not the old one overwritten): the running watcher keeps
     # reading its own copy until it is restarted below
-    cp "$f" "$FEAT/$n.new" && sed -i 's/\r$//' "$FEAT/$n.new" && mv -f "$FEAT/$n.new" "$FEAT/$n" || { rm -f "$FEAT/$n.new"; die "cannot copy $n"; }
+    copy_in "$f" "$n"
 done
-cp "$HERE/bin/libnacu02wl.so" "$FEAT/libnacu02wl.so.new" && mv -f "$FEAT/libnacu02wl.so.new" "$FEAT/libnacu02wl.so" || die "cannot copy libnacu02wl.so"
+copy_bin libnacu02wl.so
 for n in libnacu02cpw.so libnacu02dipo.so; do     # wireless CarPlay: the media service and the CarPlay service load them
-    cp "$HERE/bin/$n" "$FEAT/$n.new" && mv -f "$FEAT/$n.new" "$FEAT/$n" || die "cannot copy $n"
+    copy_bin "$n"
 done
 # the Android Auto service must read and map the transport
 chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/wireless-aa-run.sh" "$FEAT/libnacu02wl.so" \

@@ -1,8 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - feature-apply.sh (version 5,
-# 18.12: the CarPlay service of firmware 44.06.44.22 is known too - the same code
-# at the same places for both libraries; version 4,
+# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - feature-apply.sh (version 6,
+# 22.12: our files in /etc whole or not at all on a full disk, a config edited on
+# Windows; version 5, 18.12: the CarPlay service of firmware 44.06.44.22 is known
+# too - the same code at the same places for both libraries; version 4,
 # 14.12: --status shows the CarPlay watcher and its four firewall rules for the
 # hotspot; switching wireless CarPlay off takes them out too (the watcher's
 # --clean, version 7 of it); version 3,
@@ -85,11 +86,11 @@ say() { echo "$ID: $*"; }
 fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
 rw() { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
 present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
-put() {   # put <source> <target> <mode>
+put() {   # put <source> <target> <mode>: whole or not at all - a new file next to it, compared, then swapped in
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    rw
-    if cp "$1" "$2" 2>/dev/null && chmod "$3" "$2"; then say "installed $2"
-    else fail "cannot install $2"; fi
+    rw; pu_n=$2.nacu02-new
+    if cp "$1" "$pu_n" 2>/dev/null && cmp -s "$1" "$pu_n" && chmod "$3" "$pu_n" && mv -f "$pu_n" "$2"; then say "installed $2"
+    else rm -f "$pu_n"; fail "cannot install $2"; fi
 }
 part_on() {    # our part of the shared LD_PRELOAD list of the Android Auto service
     [ -f "$PART" ] && [ "$(cat "$PART")" = "$WLLIB" ] && return 0
@@ -127,7 +128,7 @@ cp_unit_on() {
     put "$D/$CPUNIT" "$CPUNIT_DST" 644
     if [ ! -L "$CPUNIT_WANTS" ] && [ ! -e "$CPUNIT_WANTS" ]; then
         rw
-        if [ ! -d "$WANTSDIR" ]; then mkdir -p "$WANTSDIR" && : > "$MADE_WANTS"; fi
+        [ -d "$WANTSDIR" ] || { touch "$MADE_WANTS" && mkdir -p "$WANTSDIR"; } || rm -f "$MADE_WANTS"   # (the mark first: the undo must know it is ours)
         if ln -s "../$CPUNIT" "$CPUNIT_WANTS" 2>/dev/null; then say "enabled $CPUNIT"
         else fail "cannot enable $CPUNIT ($CPUNIT_WANTS)"; fi
     fi
@@ -164,13 +165,15 @@ drop_dir() {   # drop_dir <folder> <marker>: only a folder this feature made, an
     if [ ! -d "$1" ]; then
         rm -f "$2"
     elif [ -z "$(ls -A "$1" 2>/dev/null)" ]; then
-        rw; rmdir "$1" && rm -f "$2" && say "DISABLED - removed $1 (made by this feature, now empty)"
+        rw
+        if rmdir "$1"; then rm -f "$2"; say "DISABLED - removed $1 (made by this feature, now empty)"
+        else fail "cannot remove $1 (made by this feature, now empty)"; fi
     fi
 }
 
 if [ "$1" = "--status" ]; then
     PORT=5277
-    [ -r "$D/config" ] && . "$D/config"
+    [ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
     say "state: $([ -e "$D/DISABLED" ] && echo "DISABLED (switched off)" || echo "on")"
     say "  config: PORT=$PORT ($D/config)"
     if [ -f "$SHARED" ] && grep -qF "$WLLIB" "$SHARED"; then sh_t="in it"; else sh_t="NOT in it"; fi
@@ -226,7 +229,7 @@ if [ -e "$D/DISABLED" ]; then
     sync_list
     drop_dir "$WANTSDIR" "$MADE_WANTS"
 else
-    [ -r "$D/config" ] && . "$D/config"
+    [ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"
     if [ -f "$D/libnacu02wl.so" ]; then part_on; else fail "$D/libnacu02wl.so is missing - run install.sh again"; fi
     cpw=
     if [ "$CARPLAY" = 1 ]; then
@@ -241,7 +244,7 @@ else
     put "$D/$UNIT" "$UNIT_DST" 644
     if [ ! -L "$UNIT_WANTS" ] && [ ! -e "$UNIT_WANTS" ]; then
         rw
-        if [ ! -d "$WANTSDIR" ]; then mkdir -p "$WANTSDIR" && : > "$MADE_WANTS"; fi
+        [ -d "$WANTSDIR" ] || { touch "$MADE_WANTS" && mkdir -p "$WANTSDIR"; } || rm -f "$MADE_WANTS"   # (the mark first: the undo must know it is ours)
         if ln -s "../$UNIT" "$UNIT_WANTS" 2>/dev/null; then say "enabled $UNIT"
         else fail "cannot enable $UNIT ($UNIT_WANTS)"; fi
     fi
