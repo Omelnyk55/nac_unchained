@@ -22,17 +22,17 @@ The features were tested, and are known to work, **only on a Peugeot 3008 (P84)*
 | 03 | `03_True_Fullscreen` | Android Auto and CarPlay across the whole 1920×720 screen, no side panels |
 | 04 | `04_Cluster_Nav_From_Phone` | the Android Auto map on the instrument cluster, cut from the main screen. Deprecated for now, because there is a much better alternative: 06 |
 | 05 | `05_Speed_And_Touch` | twice the frame rate, instant touch, Android Auto at 60 frames per second |
-| 06 | `06_AA_Proxy_Cluster_Map` | the phone's own navigation picture on the instrument cluster. A killer feature: the most sought-after 'Google Maps on the cluster'. For Cirocco only |
+| 06 | `06_AA_Proxy_Cluster_Map` | AA and Carplay own navigation picture on the instrument cluster. A killer feature: the most sought-after 'Google Maps on the cluster' |
 | 07 | `07_Debloating` | less CPU load: five engineering diagnostics services do not start |
-| 08 | `08_Rear_Camera_Tweaks` | the rear camera on the whole wide screen, sharper, 25 frames per second |
-| 09 | `09_Themes_Menus` | themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (adapted from DS) |
+| 08 | `08_Rear_Camera_Tweaks` | the rear camera on the whole wide screen, sharper, 25 frames per second. Only for VP1 so far (rear camera only!) |
+| 09 | `09_Themes_Menus` | **Peugeot ONLY!** Themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (adapted from DS). To see new themes, first make sure that you telecoded all 8 ambiances! |
 
 - **04 and 06 are alternatives:** both put a map on the instrument cluster, so they are never installed together.
 - **06 asks for the cluster type during installation:** CIROCCO or Visteon.
 
 ## Requirements
 
-- NAC Wave 4 with firmware **44.07.33.32**. New versions will be added in due course.
+- NAC Wave 4 with firmware **44.07.33.32** or **44.06.44.22**. New versions will be added in due course.
 - A root shell on the NAC. You all know how to get one, so we won't cover it here ;)
 - A way to copy files to the NAC: FTP, a USB stick, etc.
 
@@ -70,7 +70,7 @@ sh uninstall-all.sh
 ```
 - The dialog lists the installed features and asks which ones to remove.
 - By numbers, without questions: `sh uninstall-all.sh 03`. One feature on its own: `sh 03_True_Fullscreen/uninstall.sh`.
-- After the reboot you can check that a feature left nothing behind: `sh 07_Debloating/check-clean.sh` (read-only; present in features 02 and 04–09).
+- After the reboot you can check that a feature left nothing behind: `sh 07_Debloating/check-clean.sh` (read-only; every feature has its own).
 - When the last feature is removed, the shared part (`nac-unchained.service`) goes with it.
 - Backup copies of factory files in `/opt/nac-unchained/backup` are kept on purpose.
 
@@ -89,6 +89,16 @@ sh uninstall-all.sh
 
 ## What's new
 
+- **v1.5**
+  - **02:** fixed phone calls and Siri in wireless CarPlay.
+  - **06:** maneuvers from CarPlay on the cluster's own navigation widget (iPhone on a cable; Apple Maps and Google Maps, but not Waze: it does not give them to the car).
+  - **06:** the map comes back by itself if its decoder stops, no need to reconnect the phone.
+  - **06:** the map is there after a cold start with the phone left plugged in.
+  - **06:** reduced the delay of the CarPlay map.
+  - **03:** if something cannot be applied, Android Auto stays completely stock, with no shifted picture.
+  - **All features:** safer installation and removal. A full disk no longer leaves half-written files, and a failure is always reported.
+  - **All features:** a `config` edited on Windows now works.
+  - **01, 03:** added `check-clean.sh`, so now every feature has one.
 - **v1.4**
   - Added support for firmware 44.06.44.22. Installer will autodetect FW version and ask for confirmation in dialogue.
 - **v1.3**
@@ -104,8 +114,8 @@ sh uninstall-all.sh
 
 ## KNOWN ISSUES
 
-- **02:** CarPlay is *very* laggy and occasionally reboots Wifi chip. Even AA may crash the Wifi, but very seldom in comparison.
-- **06:** CarPlay still needs some love (hate it) — really laggy stuff.
+- **02:** CarPlay is *very* laggy and occasionally reboots Wifi chip. Even AA may crash the Wifi, but very seldom in comparison (some progress achieved!).
+- **06:** CarPlay still needs some love (hate it) — really laggy stuff (some progress achieved!).
 - **06:** No wireless AA/CP dongles for you (so far)! But some seem to work with AA normally.
 - **08:** does not show full screen for CityPark.
 
