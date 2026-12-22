@@ -17,6 +17,16 @@ BKP=$BASE/backup/01-aa-autostart
 
 say() { echo "[NAC UNCHAINED/01] $*"; }
 die() { echo "[NAC UNCHAINED/01] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts, units and rules): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
+same_dir() {    # same_dir DIR COPY: every file of DIR is in COPY, byte for byte
+    [ -z "$(cd "$1" || { echo "$1"; exit; }
+            find . -type f | while read -r sd_f; do cmp -s "$sd_f" "$2/$sd_f" || echo "$sd_f"; done)" ]
+}
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
 [ -f "$HERE/payload/aa-connect.sh" ] || die "payload/ not found next to install.sh"
@@ -32,35 +42,50 @@ fw_confirm 01 "$ROOT" 01 || exit 1
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
 # ---- 2. feature files -----------------------------------------------------------
-mkdir -p "$FEAT"
+mkdir -p "$FEAT" || die "cannot make $FEAT"
 for f in "$HERE"/payload/*; do
     n=$(basename "$f")
     if [ "$n" = "config" ] && [ -f "$FEAT/config" ]; then
         say "keeping your existing $FEAT/config"
         continue
     fi
-    cp "$f" "$FEAT/$n"
-    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts
+    copy_in "$f" "$n"
 done
 chmod 755 "$FEAT/aa-connect.sh" "$FEAT/feature-apply.sh"
 rm -f "$FEAT/DISABLED"
 say "feature files copied to $FEAT"
 
 # ---- 3. the previous fix does the same job - retire it so both don't fire --------
-if [ -f "$R/etc/udev/rules.d/90-aa-autoconnect.rules" ]; then
+# its rule goes only when the copies of it and of its folder are whole and on the disk (sync: a power loss
+# right after must not leave an empty copy and no rule): it is not ours to lose
+OLD_RULE=$R/etc/udev/rules.d/90-aa-autoconnect.rules
+OLD_DIR=$R/opt/aa-autoconnect
+V=$BKP/vendor-aa-autoconnect
+rc=0
+if [ -f "$OLD_RULE" ]; then
     say "previous fix found (90-aa-autoconnect.rules): backing it up and removing it"
-    mkdir -p "$BKP/vendor-aa-autoconnect"
-    cp "$R/etc/udev/rules.d/90-aa-autoconnect.rules" "$BKP/vendor-aa-autoconnect/"
-    [ -d "$R/opt/aa-autoconnect" ] && cp -r "$R/opt/aa-autoconnect" "$BKP/vendor-aa-autoconnect/"
-    rm -f "$R/etc/udev/rules.d/90-aa-autoconnect.rules"
+    if mkdir -p "$V" && cp "$OLD_RULE" "$V/new" && cmp -s "$OLD_RULE" "$V/new" &&
+       { [ ! -d "$OLD_DIR" ] || same_dir "$OLD_DIR" "$V/aa-autoconnect" || { cp -r "$OLD_DIR" "$V/" && same_dir "$OLD_DIR" "$V/aa-autoconnect"; }; } &&
+       sync && mv -f "$V/new" "$V/90-aa-autoconnect.rules" && sync; then
+        rm -f "$OLD_RULE"
+        [ ! -e "$OLD_RULE" ] || { rc=1; say "!! cannot remove $OLD_RULE - the previous fix and this one both start Android Auto now"; }
+    else
+        rm -f "$V/new"; rc=1
+        say "!! cannot save a copy of it in $V (no room in /opt?) - it stays: the previous fix and this one both start Android Auto now"
+    fi
 fi
 
 # ---- 4. put the hooks into /etc and reload --------------------------------------
-sh "$FEAT/feature-apply.sh"
+sh "$FEAT/feature-apply.sh" || rc=1
 systemctl daemon-reload
 udevadm control --reload
 sync
 
+if [ "$rc" != 0 ]; then
+    say "!! NOT INSTALLED COMPLETELY - see the lines with !! above."
+    say "!! Send this whole output. Install again when there is room, or undo: sh 01_AA_AutoStart/uninstall.sh"
+    exit 1
+fi
 say "done."
 say "test : unplug and re-plug the phone, Android Auto should start by itself"
 say "check: sh $FEAT/aa-connect.sh --scan"

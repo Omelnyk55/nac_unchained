@@ -39,7 +39,7 @@ CONN_TYPE=1          # connType for connect(): 1 = USB (value the old fix used)
 CONNECT_TRIES=12     # connect() again while it is refused ...
 CONNECT_DELAY=5      # ... this many seconds apart (right after the NAC starts,
                      # the service is on the bus before it is ready: answer 6)
-[ -r "$FEAT_DIR/config" ] && . "$FEAT_DIR/config"
+[ -r "$FEAT_DIR/config" ] && eval "$(tr -d '\r' < "$FEAT_DIR/config")"     # it may have been edited on Windows
 
 DEST=com.contiautomotive.AAPService
 OBJ=/com/contiautomotive/AAPService

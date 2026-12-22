@@ -6,6 +6,7 @@
 # The shared framework goes too only when no feature is left.
 # Backups in /opt/nac-unchained/backup are kept. No reboot needed
 # (the option --no-reboot is accepted for uninstall-all.sh and ignored).
+# Check afterwards (read-only): sh 01_AA_AutoStart/check-clean.sh
 # NACU_ROOT is only for tests on a PC (empty on the NAC).
 # ============================================================================
 R=${NACU_ROOT:-}
@@ -18,11 +19,22 @@ say() { echo "[NAC UNCHAINED/01] $*"; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 mount -o remount,rw /
 
+RULE=$R/etc/udev/rules.d/90-nacu-aa-autoconnect.rules
+UNIT=$R/etc/systemd/system/nacu-aa-connect@.service
 if [ -f "$FEAT/feature-apply.sh" ]; then
-    touch "$FEAT/DISABLED"
-    sh "$FEAT/feature-apply.sh"          # removes our udev rule and unit from /etc
+    touch "$FEAT/DISABLED" && sh "$FEAT/feature-apply.sh"          # removes our udev rule and unit from /etc
 fi
-rm -f "$R/etc/udev/rules.d/90-nacu-aa-autoconnect.rules" "$R/etc/systemd/system/nacu-aa-connect@.service"
+rm -f "$RULE" "$UNIT"               # also without that script (a damaged installation)
+for f in "$RULE" "$UNIT"; do
+    [ -e "$f" ] || [ -L "$f" ] || continue
+    # keep the feature (marked DISABLED): the boot hook retries the undo at every
+    # start, and running this uninstaller again finishes the job
+    systemctl daemon-reload
+    sync
+    say "!! cannot remove $f - NOT everything could be undone. Run this uninstaller again."
+    [ ! -e "$FEAT/DISABLED" ] || say "!! The feature stays registered as DISABLED: the NAC also retries the undo at every boot."
+    exit 1
+done
 rm -rf "$FEAT"
 say "feature removed"
 
