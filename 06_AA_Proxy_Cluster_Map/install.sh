@@ -1,6 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - installer (version 4, 13.12: the
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - installer (version 6, 22.12: every
+# file, our keys too, is written whole or not at all, compared; version 5, 21.12: the
+# iPhone's manoeuvres on the cluster's own navigation widget - libnacu06cpturns.so
+# and the settings CARPLAY_TURNS, CARPLAY_TURNS_DELAY_MS; version 4, 13.12: the
 # base - the look of the picture on the cluster, Base-Cirocco or Base-Visteon -
 # is asked for or named; version 3, 04.12: the
 # map of the iPhone on the cluster with CarPlay - libnacu06cpalt.so, the
@@ -20,7 +23,10 @@
 # CARPLAY in the config: 1 (the default) or 0 (CarPlay stays stock). A small
 # library of ours in the CarPlay service offers the iPhone that screen and
 # hands the pictures to a decoder of ours; CarPlay on the main screen stays as
-# it is.
+# it is. With an iPhone on the cable its manoeuvres (arrow, distance, road, the
+# arrival line) go to the cluster's own navigation widget too - CARPLAY_TURNS in
+# the config: 1 (the default) or 0. A small library of ours in ipod-player (the
+# NAC's program for an iPhone on the cable) asks the iPhone for its route.
 # How: a library of ours in the Android Auto service stands between the service
 # and the phone (two protected sessions instead of one) and adds the cluster
 # display to what the NAC offers the phone; a decoder and a display program of
@@ -46,7 +52,8 @@
 # decision, 21.11). Uninstall 04 first.
 # Needs a reboot at the end (--no-reboot: do not ask): our library gets into
 # the Android Auto service - the hook into the navigation, the CarPlay
-# library into the CarPlay service - only when those services start.
+# library into the CarPlay service, the manoeuvre library into ipod-player's
+# service mms-device-monitor - only when those services start.
 # NACU_ROOT / NACU_TMP are only for tests on a PC (empty on the NAC);
 # NACU06_ASK_BASE=1 makes the installer ask without a terminal (the tests).
 # ============================================================================
@@ -55,7 +62,7 @@ T=${NACU_TMP:-/tmp}
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
 FEAT=$R/opt/nac-unchained/features/06-aa-cluster-map
-BINS="libnacu06usb.so libnacu06dec.so nacu06-clustermap libnacu06nomap.so libnacu06nav.so libnacu06cpalt.so nacu06-cpdec"
+BINS="libnacu06usb.so libnacu06dec.so nacu06-clustermap libnacu06nomap.so libnacu06nav.so libnacu06cpalt.so nacu06-cpdec libnacu06cpturns.so"
 RESET=0; ASK=1; PICK=""; PICKED=0; WANT=0
 for a in "$@"; do
     if [ "$WANT" = 1 ]; then PICK=$a; PICKED=1; WANT=0; continue; fi
@@ -69,6 +76,17 @@ done
 
 say() { echo "[NAC UNCHAINED/06] $*"; }
 die() { echo "[NAC UNCHAINED/06] ERROR: $*" >&2; exit 1; }
+copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature folder, without Windows line endings (they
+                # break shell scripts and units): whole or not at all - a cut one would run at the next boot
+    ci_to=${FEAT:?}/$2
+    cp "$1" "$ci_to.new" && sed -i 's/\r$//' "$ci_to.new" && sed 's/\r$//' "$1" | cmp -s - "$ci_to.new" &&
+        mv -f "$ci_to.new" "$ci_to" || { rm -f "$ci_to.new"; die "cannot copy $2 (no room in /opt?)"; }
+}
+copy_bin() {    # copy_bin NAME: a program or a library of bin/ -> the feature folder: whole or not at all
+    cb_to=${FEAT:?}/$1
+    cp "$HERE/bin/$1" "$cb_to.new" && cmp -s "$HERE/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
+        { rm -f "$cb_to.new"; die "cannot copy $1 (no room in /opt?)"; }
+}
 findcmd() {     # NAME -> its full path; $PATH first, then the NAC's own PATH ("command -v" does not exist in the NAC's shell)
     findcmd_ifs=$IFS; IFS=:
     for findcmd_dir in $PATH /bin /usr/bin /sbin /usr/sbin; do
@@ -109,10 +127,16 @@ makekeys() {    # DIR: our own authority and the key for our certificate, with t
         rm -rf "$mk_tmp"
         return 1
     fi
-    mkdir -p "$mk_d" && cp "$mk_tmp/nacu06-ca.crt" "$mk_tmp/nacu06-ca.key" "$mk_tmp/nacu06-leaf.key" "$mk_d/" || { rm -rf "$mk_tmp"; return 1; }
+    # all three whole, and together (they belong to one another): a cut key would be "kept" by every later installation.
+    # The Android Auto service does not run as root and must read them; they are keys of this feature only
+    mk_n=${mk_d:?}.new
+    rm -rf "$mk_n"; mkdir -p "$mk_n"
+    for mk_k in nacu06-ca.crt nacu06-ca.key nacu06-leaf.key; do
+        [ "$mk_rc" = 0 ] && cp "$mk_tmp/$mk_k" "$mk_n/$mk_k" && cmp -s "$mk_tmp/$mk_k" "$mk_n/$mk_k" && chmod 644 "$mk_n/$mk_k" || mk_rc=1
+    done
     rm -rf "$mk_tmp"
-    # the Android Auto service does not run as root and must read them; they are keys of this feature only
-    chmod 755 "$mk_d" && chmod 644 "$mk_d/nacu06-ca.crt" "$mk_d/nacu06-ca.key" "$mk_d/nacu06-leaf.key"
+    [ "$mk_rc" = 0 ] && chmod 755 "$mk_n" && sync && rm -rf "${mk_d:?}" && mv "$mk_n" "$mk_d" ||
+        { rm -rf "$mk_n"; say "!! our keys could not be written to $mk_d (no room in /opt?)"; return 1; }
     say "our keys are in $mk_d ($("$OSSL" version 2>&1 | head -n 1))"
     return 0
 }
@@ -151,6 +175,13 @@ for td in "$R/run/systemd/system/oip-pi-dipo.service.d/zzz-nacu06-cpalt.conf" "$
     say "!! the bench probe of the CarPlay map is running (${td##*/}) - stop it first (cpalt-try.sh stop, then cpdec-try.sh stop; iPhone unplugged). Nothing was changed."
     exit 1
 done
+# ... and so would the bench probe of the CarPlay manoeuvres: its drop-ins in /run come after the shared lists
+# (two libraries would step into ipod-player)
+for td in "$R/run/systemd/system/mms-device-monitor.service.d/zzz-nacu06-cprg.conf" "$R/run/systemd/system/mms.service.d/zzz-nacu06-cprg.conf"; do
+    [ -f "$td" ] || continue
+    say "!! the bench probe of the CarPlay manoeuvres is running (${td#$R/run/systemd/system/}) - stop it first (cprg-try.sh stop; iPhone unplugged). Nothing was changed."
+    exit 1
+done
 
 # which firmware this NAC runs: shown, and the yes asked (run by install-all.sh: only checked against
 # the version that got the yes there) - _framework/fw-detect.sh. Nothing is written before this.
@@ -176,7 +207,7 @@ elif [ -t 0 ] || [ "${NACU06_ASK_BASE:-0}" = 1 ]; then
     echo
     say "Which instrument cluster does the car have? It decides the look of the picture on it (the base):"
     say "  1 = CIROCCO - the picture takes the upper 354 rows of the cluster's frame (Base-Cirocco)"
-    say "  2 = Visteon - the picture takes all 480 rows (Base-Visteon; not tried on a car yet)"
+    say "  2 = Visteon - the picture takes all 480 rows (Base-Visteon)"
     if [ "$KEEP" = 1 ]; then
         say "  just Enter = the settings that are installed now stay ($FEAT/config)"
         say "  (1 or 2 puts that base in place of them)"
@@ -212,20 +243,22 @@ for f in "$HERE"/payload/*; do
         fi
         say "your $FEAT/config is from another version - replacing it"
     fi
-    cp "$f" "$FEAT/$n" || die "cannot copy $n"
-    sed -i 's/\r$//' "$FEAT/$n"      # Windows line endings break shell scripts and units
+    copy_in "$f" "$n"
 done
 if [ -n "$BASEFILE" ]; then
     # the chosen base becomes the config. A config that is none of the package's bases as they are
     # (edited by hand, or of an older package) is kept next to it first
-    cp "$BASEFILE" "$FEAT/config.new" && sed -i 's/\r$//' "$FEAT/config.new" || die "cannot copy ${BASEFILE##*/}"
+    cp "$BASEFILE" "$FEAT/config.new" && sed -i 's/\r$//' "$FEAT/config.new" && sed 's/\r$//' "$BASEFILE" | cmp -s - "$FEAT/config.new" ||
+        { rm -f "${FEAT:?}/config.new"; die "cannot copy ${BASEFILE##*/} (no room in /opt?)"; }
     if [ -f "$FEAT/config" ] && ! cmp -s "$FEAT/config" "$FEAT/config.new"; then
         OURS=0
         for b in "$HERE"/bases/*.config; do
             cmp -s "$b" "$FEAT/config" && OURS=1
         done
         if [ "$OURS" = 0 ]; then
-            cp "$FEAT/config" "$FEAT/config.before-base" || die "cannot keep your config as config.before-base"
+            KEPT=${FEAT:?}/config.before-base
+            cp "$FEAT/config" "$KEPT.new" && cmp -s "$FEAT/config" "$KEPT.new" && sync && mv -f "$KEPT.new" "$KEPT" && sync ||
+                { rm -f "$KEPT.new" "${FEAT:?}/config.new"; die "cannot keep your config as config.before-base (no room in /opt?) - your settings stay as they were"; }
             say "your settings so far are kept as $FEAT/config.before-base"
         fi
     fi
@@ -233,13 +266,15 @@ if [ -n "$BASEFILE" ]; then
     say "the settings are now the base ${BASEFILE##*/} of the package ($FEAT/config)"
 fi
 for b in $BINS; do
-    cp "$HERE/bin/$b" "$FEAT/$b.new" && mv -f "$FEAT/$b.new" "$FEAT/$b" || die "cannot copy $b"
+    copy_bin "$b"
 done
 # the Android Auto service (user conaap) must read our library, the navigation
-# (user stdOVIPuser) its hook and the CarPlay service (user concedc) its library;
-# the programs run from here
+# (user stdOVIPuser) its hook, the CarPlay service (user concedc) its library
+# and mms-device-monitor with its ipod-player the manoeuvre library; the programs
+# run from here
 chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/cluster-run.sh" "$FEAT/libnacu06usb.so" "$FEAT/libnacu06dec.so" \
-    "$FEAT/nacu06-clustermap" "$FEAT/libnacu06nomap.so" "$FEAT/libnacu06nav.so" "$FEAT/libnacu06cpalt.so" "$FEAT/nacu06-cpdec"
+    "$FEAT/nacu06-clustermap" "$FEAT/libnacu06nomap.so" "$FEAT/libnacu06nav.so" "$FEAT/libnacu06cpalt.so" "$FEAT/nacu06-cpdec" \
+    "$FEAT/libnacu06cpturns.so"
 # the drop-in for the navigation is written by feature-apply.sh since its version 4: the file of version 1 is not used
 rm -f "$FEAT/nacu06-nomap.conf"
 rm -f "$FEAT/DISABLED"
@@ -263,13 +298,15 @@ if [ "$rc" != 0 ]; then
 fi
 say "done. A REBOOT is needed: our library gets into the Android Auto service when it starts,"
 say "and the hooks (no \"Area not mapped\" over our picture; the maneuvers) into the navigation when it starts,"
-say "and the CarPlay library into the CarPlay service when it starts (CARPLAY in the config: 1 or 0)."
+say "and the CarPlay library into the CarPlay service when it starts (CARPLAY in the config: 1 or 0),"
+say "and the CarPlay manoeuvre library into ipod-player's service when it starts (CARPLAY_TURNS: 1 or 0)."
 say "after the reboot: connect the phone, start Android Auto and a route in a navigation app:"
 say "its picture for the cluster goes on the instrument cluster (in a view with a map),"
 say "its maneuvers on the cluster's own navigation widget (TURNS in the config: 17, 15 or 0)."
-say "With an iPhone: start CarPlay and Apple Maps - its map goes on the instrument cluster the same way."
+say "With an iPhone: start CarPlay and Apple Maps - its map goes on the instrument cluster the same way;"
+say "with the iPhone on the cable its maneuvers go on the cluster's own navigation widget (CARPLAY_TURNS)."
 say "Logs: /tmp/nacu06-usb.log, /tmp/nacu06-dec.log, /tmp/nacu06-clustermap.log, /tmp/nacu06-nav.log,"
-say "      /tmp/nacu06-cpalt.log, /tmp/nacu06-cpdec.log (CarPlay); settings: $FEAT/config"
+say "      /tmp/nacu06-cpalt.log, /tmp/nacu06-cpdec.log, /tmp/nacu06-cpturns.log (CarPlay); settings: $FEAT/config"
 say "undo: sh 06_AA_Proxy_Cluster_Map/uninstall.sh"
 [ "$ASK" = 1 ] || exit 0
 printf "[NAC UNCHAINED/06] Reboot the NAC now? [y/N] "

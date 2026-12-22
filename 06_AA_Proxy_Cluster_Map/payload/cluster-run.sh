@@ -50,7 +50,7 @@ decoder)
 display)
     SRC_FULL=0,62,800,354; SRC_WINDOW=120,80,560,342; ONLY_OFF_SCREEN=0; HIDE_UNMAPPED=1; EXTRA=""; START_PAUSE=10
     FULL_HEIGHT=354
-    [ -r "$D/config" ] && . "$D/config"
+    [ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
     while [ ! -e "$T/window_manager_started" ]; do
         usleep 200000
     done

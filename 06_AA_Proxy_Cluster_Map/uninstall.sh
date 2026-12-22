@@ -1,24 +1,29 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - uninstaller (version 2, 04.12: also the
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - uninstaller (version 4, 22.12: an undo
+# that cannot start - no room in /opt - is said; version 3, 21.12: also the
+# CarPlay manoeuvres - the part of the shared list of mms-device-monitor, the service
+# of ipod-player; version 2, 04.12: also the
 # CarPlay part - the part of the shared list of the CarPlay service, the unit of its
 # decoder; version 1, 22.11; a framework without preload-sync.sh is put back for the
 # undo, as in 02 and 04)
 # Run as root ON THE NAC:   sh 06_AA_Proxy_Cluster_Map/uninstall.sh [--no-reboot]
 # Stops the decoders and the display program (the cluster shows the NAC map at
 # once) and removes only this feature's own files: its parts of the shared
-# LD_PRELOAD lists of the Android Auto service and of the CarPlay service, its
-# drop-in for the navigation, its three units and their links, its files in /tmp, and
+# LD_PRELOAD lists of the Android Auto service, of the CarPlay service and of
+# mms-device-monitor (ipod-player, the CarPlay manoeuvres), its
+# drop-in for the navigation, its four units and their links, its files in /tmp, and
 # /opt/nac-unchained/features/06-aa-cluster-map with the keys made at
 # installation (a folder in /etc only if this feature made it and it is empty).
 # No stock file is touched by 06, so after the reboot the NAC is as before it.
 # Other NAC UNCHAINED features keep working. The shared framework goes too only
 # when no feature is left.
 # Our library leaves the Android Auto service - the hook the navigation, the
-# CarPlay library the CarPlay service - with the reboot; until then the library
-# leaves the phone alone (its mode file is gone), the hook changes nothing (its
-# flag is gone) and the iPhone's pictures for the cluster are only counted (their
-# decoder is gone)
+# CarPlay library the CarPlay service, the manoeuvre library ipod-player's
+# service - with the reboot; until then the library leaves the phone alone (its
+# mode file is gone), the hook changes nothing (its flag is gone), the iPhone's
+# pictures for the cluster are only counted (their decoder is gone) and the
+# manoeuvre library leaves the next iPhone alone (its switch file is gone)
 # (--no-reboot: do not ask).
 # Check afterwards (read-only): sh 06_AA_Proxy_Cluster_Map/check-clean.sh
 # NACU_ROOT is only for tests on a PC (empty on the NAC).
@@ -35,19 +40,25 @@ say() { echo "[NAC UNCHAINED/06] $*"; }
 mount -o remount,rw /
 
 # a damaged installation (no feature-apply.sh there): undo with the one from this folder
+# (whole or not at all: a cut one would run here and at every boot)
 if [ ! -f "$FEAT/feature-apply.sh" ]; then
-    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/feature-apply.sh" && sed -i 's/\r$//' "$FEAT/feature-apply.sh"
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "${FEAT:?}/new"; rmdir "$FEAT" 2>/dev/null
+          say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 06 stays as it is."; exit 1; }
 fi
 # ... and one whose framework lost preload-sync.sh while the shared list still names our
 # library: the framework of this copy is put back - only it takes the library out of the list
 # (it goes again at the end when no feature is left). As the uninstallers of 02 and 04 do.
 SHARED=$R/etc/systemd/system/oip-pi-androidauto.service.d/zz-nacu-preload.conf
 CPSHARED=$R/etc/systemd/system/oip-pi-dipo.service.d/zz-nacu-preload.conf
-if [ ! -f "$BASE/preload-sync.sh" ] && grep -qF "/features/06-aa-cluster-map/" "$SHARED" "$CPSHARED" 2>/dev/null && [ -f "$ROOT/_framework/install-framework.sh" ]; then
+CPTSHARED=$R/etc/systemd/system/mms-device-monitor.service.d/zz-nacu-preload.conf
+if [ ! -f "$BASE/preload-sync.sh" ] && grep -qF "/features/06-aa-cluster-map/" "$SHARED" "$CPSHARED" "$CPTSHARED" 2>/dev/null && [ -f "$ROOT/_framework/install-framework.sh" ]; then
     say "the framework's preload-sync.sh is missing - the framework of this copy is put back for the undo"
     sh "$ROOT/_framework/install-framework.sh"
 fi
-touch "$FEAT/DISABLED"
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 06 stays as it is."; exit 1; }
 sh "$FEAT/feature-apply.sh"; rc=$?        # stops the programs, removes our files from /etc and /tmp
 sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then
@@ -74,7 +85,7 @@ elif [ -z "$(ls -A "$BASE/features" 2>/dev/null)" ]; then
 fi
 systemctl daemon-reload
 sync
-say "our library leaves the Android Auto service, the hook the navigation and the CarPlay library the CarPlay service with the next reboot"
+say "our library leaves the Android Auto service, the hook the navigation, the CarPlay library the CarPlay service and the manoeuvre library ipod-player's service with the next reboot"
 
 [ "$ASK" = 1 ] || exit 0
 printf "[NAC UNCHAINED/06] Reboot the NAC now? [y/N] "

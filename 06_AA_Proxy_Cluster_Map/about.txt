@@ -11,5 +11,5 @@ ALT=04
 ASK=Which instrument cluster does the car have? It decides the look of the picture on it (the base).
 ASK_ANSWERS=1 2
 ASK_1=CIROCCO - the picture takes the upper 354 rows of the cluster's frame (Base-Cirocco)
-ASK_2=Visteon - the picture takes all 480 rows (Base-Visteon; not tried on a car yet)
+ASK_2=Visteon - the picture takes all 480 rows (Base-Visteon)
 ASK_ENTER=the settings that are installed stay (the first time: 1)

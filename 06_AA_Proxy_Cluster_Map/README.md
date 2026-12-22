@@ -21,8 +21,8 @@ All three photos: Android Auto with Google Maps.
 ## What it does
 
 - **Android Auto and CarPlay.** The map from the phone appears on the instrument cluster with both Android Auto and CarPlay.
-- **Factory maneuver cards with Android Auto.** Next to the map, the cluster shows the factory turn-by-turn cards for the next maneuver.
-- **Cluster type.** During installation the feature asks which instrument cluster the car has: CIROCCO or Visteon. This choice sets how the picture fits the cluster. Visteon has not been tried in a car yet.
+- **Factory maneuver cards with Android Auto and CarPlay.** Next to the map, the cluster shows the factory turn-by-turn cards for the next maneuver. With CarPlay this needs the iPhone on a cable: wireless CarPlay (feature 02) shows the map without these cards. Apple Maps and Google Maps give their maneuvers to the car, Waze on CarPlay does not: with Waze there is only the map.
+- **Cluster type.** During installation the feature asks which instrument cluster the car has: CIROCCO or Visteon. This choice sets how the picture fits the cluster. Both have been tested. On Visteon the position of the picture is still being fine-tuned: if you have found settings that look good on yours, please share your `config`.
 
 ## Bases: ready-made looks of the picture
 
@@ -31,7 +31,7 @@ A base is a ready-made settings file that sets how the map is laid out on the cl
 | Base | Look on the cluster |
 |---|---|
 | `base-cirocco` (the default) | for the CIROCCO cluster; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards stay out of the picture |
-| `base-visteon` | the same for a Visteon cluster: the picture takes all 480 rows (not tried in a car yet) |
+| `base-visteon` | for a Visteon cluster: the picture takes all 480 rows; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards at the top stay in the picture |
 | `base1` | the apps' maneuver card at the top in the middle, under the cluster's "brow" |
 | `base2` | Waze: both cards on the right, one above the other, the car marker in the middle |
 | `base3` | Google Maps: a big card on the right, the car marker on the left; Waze: the maneuver card at the top, the arrival card at the bottom |

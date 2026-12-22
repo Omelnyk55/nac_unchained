@@ -1,6 +1,12 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 9, 20.12:
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - feature-apply.sh (version 12, 22.12:
+# our files in /etc whole or not at all on a full disk, a config edited on
+# Windows; version 11, 22.12: --early - the words for our libraries in the first
+# seconds of a start, by a unit of their own; version 10, 21.12:
+# CARPLAY_TURNS and CARPLAY_TURNS_DELAY_MS of the config - the iPhone's
+# manoeuvres on the cluster's own navigation widget, an iPhone on the cable;
+# version 9, 20.12:
 # CARPLAY_CLUSTER_WINDOW, CARPLAY_CLUSTER_TCP_KB and CARPLAY_CLUSTER_CATCHUP_MS
 # of the config - how far the CarPlay map on the cluster may fall behind the
 # iPhone (the window to the decoder, the room of the stream, the catch-up with
@@ -18,6 +24,8 @@
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo
 #     sh feature-apply.sh --status   only report, change nothing
+#     sh feature-apply.sh --early    only the words for our libraries in /tmp (run
+#                                    by nacu06-early.service at every start)
 #  - normal:
 #      in /tmp (RAM - written at every boot, before the Android Auto service
 #      starts; our library reads them when a phone session begins):
@@ -70,6 +78,44 @@
 #          multi-user.target.wants: the decoder of the iPhone's picture.
 #      With CARPLAY=0 (or CLUSTER_PICTURE not 1, or another receiver) none of
 #      the three is there: the CarPlay service stays stock.
+#      CarPlay manoeuvres (version 10; CARPLAY_TURNS=1 in the config, the
+#      default; only with CLUSTER_PICTURE=1, with or without CARPLAY; only when
+#      libiap.so and ipod-player are the known ones - md5, NAC 44.07.33.32 or
+#      44.06.44.22 - and the navigation libraries too, as for TURNS):
+#        /tmp/nacu06-cpturns    "on=1 delay=N": what our library in ipod-player
+#                               (the NAC's program for an iPhone on the cable)
+#                               reads when an iPhone is plugged in (N:
+#                               CARPLAY_TURNS_DELAY_MS); a mark
+#                               /tmp/nacu06-cpturns.rejected (an iPhone did not
+#                               take our component) is removed: asked again
+#        preload/mms-device-monitor.service (in this folder): our part of the
+#          shared LD_PRELOAD list of the service that starts ipod-player for an
+#          iPhone on the cable - it loads libnacu06cpturns.so (no order: any
+#          place in the list will do). The framework's preload-sync.sh writes
+#          the one drop-in (mms-device-monitor.service.d/zz-nacu-preload.conf).
+#        the drop-in for the navigation loads libnacu06nav.so (with TURNS=0
+#          too): our library writes the iPhone's manoeuvres into
+#          /tmp/nacu06-turns, the file the link writes the phone's into.
+#      With CARPLAY_TURNS=0 (or CLUSTER_PICTURE not 1, or other libraries)
+#      neither is there: ipod-player stays stock. CarPlay without a cable
+#      (feature 02) gets no manoeuvres: there the iPhone has no iAP2 talk with
+#      the NAC once its session has started.
+#      Early in the start (version 11; there unless CLUSTER_PICTURE is 0):
+#        /etc/systemd/system/nacu06-early.service + its link in
+#          basic.target.wants: runs this script with --early at second 3 of a
+#          start. It decides by the same config and the same checks as the whole
+#          run and writes the same files in /tmp - nacu06-mode,
+#          nacu06-cluster-video and the keys for Android Auto, nacu06-cpalt and
+#          nacu06-cpturns for CarPlay - and nothing else (its own words:
+#          /tmp/nacu06-early.log). The boot hook comes to this feature only after
+#          the ones before it (second 23 on the bench).
+#          CarPlay: with CarPlay last on the screen and the iPhone in its socket
+#          the iPhone's session has begun by then (second 17-21), and the iPhone
+#          asks about the screens only when a session begins (issue 46).
+#          Android Auto: the link leaves a phone's node alone for good when
+#          nacu06-mode is not there at its first bulk transfer, and the stock
+#          start brings the Android Auto service forward when a phone is in the
+#          socket (read in the code; not seen on the bench).
 #  - CLUSTER_PICTURE=0 in the config: the link alone - nacu06-mode is "link" (the
 #      phone is not told about a cluster display), the two units and the drop-in
 #      for the navigation are stopped and removed; the library stays in the
@@ -89,8 +135,9 @@
 # the framework. Feature 04 is the one exception: 04 and 06 both draw on the
 # cluster, so the installers refuse the second of them.
 # Our library reaches the Android Auto service - and the hook the navigation,
-# and the CarPlay library the CarPlay service - when that service starts: a
-# reboot.
+# the CarPlay library the CarPlay service, the CarPlay manoeuvre library
+# mms-device-monitor and the ipod-player it starts - when that service starts:
+# a reboot.
 # Exit code: 0 when everything asked for is done, 1 otherwise (lines with !!).
 # NACU_ROOT / NACU_TMP are only for tests on a PC (empty on the NAC).
 # ============================================================================
@@ -120,6 +167,28 @@ MD5S_RECV="f944a481571ccb373f229974fb779cc0 e57a4f9d929fcae6952f7523e10549dc"
 CP_OK=$D/carplay-verified                  # "ls -l" of the receiver when its md5 was right
 CPSWITCH=$T/nacu06-cpalt                   # what our library in the CarPlay service reads at its start
 CP_NAMES="w h pw ph sx sy sw sh fps"          # fps: taken, but not used since version 7 (CARPLAY_CLUSTER_FPS)
+# version 10: the CarPlay manoeuvres - our library in ipod-player (the NAC's iAP2 talk with an iPhone on the cable),
+# which the stock service mms-device-monitor starts when an iPhone is plugged into the NAC's socket
+CPTUNIT=mms-device-monitor.service
+CPTSHARED=$SYSD/$CPTUNIT.d/zz-nacu-preload.conf
+CPTPART=$D/preload/$CPTUNIT
+CPTLIB=/opt/nac-unchained/features/$ID/libnacu06cpturns.so  # as ipod-player sees it
+IAP_LIB=$R/usr/lib/libiap.so
+IAP_PLAYER=$R/usr/bin/ipod-player
+# the pairs "libiap:ipod-player" our library was made for: NAC 44.07.33.32 (made and tested there) and 44.06.44.22
+# (libiap: the same bytes at every place the library steps in - its self test in tools/build-06cpt.sh compares both;
+# ipod-player: the same code, only its build time and a checksum differ)
+IAP_MD5S="c3030c073c98c469413db80498e0ca38:b68c01571dcec7276be595602099341c e3cd8b90f4524439bc3ccaf924275fd2:4ca7fe2a3eb764ceeefadf3fce0172de"
+IAP_OK=$D/cpturns-verified                 # "ls -l" of the two when their md5 was right
+CPTSWITCH=$T/nacu06-cpturns                # what our library in ipod-player reads when an iPhone is plugged in
+CPTREJ=$T/nacu06-cpturns.rejected          # written by that library when the iPhone did not take our component
+EARLYUNIT=nacu06-early.service             # version 11: this script with --early in the first seconds of a start
+EARLYDIR=$SYSD/basic.target.wants          # its link (the framework's own is there too)
+EARLYLOG=$T/nacu06-early.log               # what it said (the unit writes it)
+UPTIME=$R/proc/uptime
+[ -r "$UPTIME" ] || UPTIME=/proc/uptime
+EARLY=0; [ "$1" = "--early" ] && EARLY=1
+NEW=.new; [ "$EARLY" = 1 ] && NEW=.early   # half-written files: the boot hook may run at the same time
 WANTSDIR=$SYSD/multi-user.target.wants
 MADE_WANTS=$D/made-wants-dir               # we made multi-user.target.wants (the stock NAC has it)
 NAVDROPDIR=$SYSD/navapp.service.d
@@ -146,12 +215,13 @@ changed=0; FAILS=0
 say() { echo "$ID: $*"; }
 fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }
 rw() { [ "$changed" = 1 ] || mount -o remount,rw / 2>/dev/null; changed=1; }
+uptime_s() { up_s=0; read -r up_s up_r < "$UPTIME" 2>/dev/null; echo "$up_s"; }      # seconds since the NAC started
 present() { if [ -e "$1" ] || [ -L "$1" ]; then echo present; else echo absent; fi; }
-put() {   # put <source> <target> <mode>
+put() {   # put <source> <target> <mode>: whole or not at all - a new file next to it, compared, then swapped in
     cmp -s "$1" "$2" 2>/dev/null && return 0
-    rw
-    if cp "$1" "$2" 2>/dev/null && chmod "$3" "$2"; then say "installed $2"
-    else fail "cannot install $2"; fi
+    rw; pu_n=$2.nacu06-new
+    if cp "$1" "$pu_n" 2>/dev/null && cmp -s "$1" "$pu_n" && chmod "$3" "$pu_n" && mv -f "$pu_n" "$2"; then say "installed $2"
+    else rm -f "$pu_n"; fail "cannot install $2"; fi
 }
 video_ok() {    # WORDS: every word "name=number" with a name the library knows (the library checks the numbers)
     set -f      # no file names from a "*"
@@ -167,9 +237,10 @@ video_ok() {    # WORDS: every word "name=number" with a name the library knows 
 }
 tmp_put() {     # tmp_put <text> <file>: a small file in /tmp the service's user can read; written only when it differs
     [ -f "$2" ] && [ "$(cat "$2" 2>/dev/null)" = "$1" ] && return 0
-    if echo "$1" > "$2.new" && chmod 644 "$2.new" && mv -f "$2.new" "$2"; then return 0; fi
-    rm -f "$2.new"
+    if echo "$1" > "$2$NEW" && chmod 644 "$2$NEW" && mv -f "$2$NEW" "$2"; then return 0; fi
+    rm -f "$2$NEW"
     fail "cannot write $2"
+    return 1
 }
 runtime_on() {  # what our library reads when a phone session begins
     tmp_put "$MODE_WORDS" "$MODE"
@@ -184,12 +255,12 @@ runtime_on() {  # what our library reads when a phone session begins
     for k in $KEYS; do
         if [ ! -s "$D/keys/$k" ]; then fail "$D/keys/$k is missing - run install.sh again (without our keys Android Auto works as stock, with no cluster picture)"; continue; fi
         cmp -s "$D/keys/$k" "$T/$k" 2>/dev/null && continue
-        if cp "$D/keys/$k" "$T/$k.new" 2>/dev/null && chmod 644 "$T/$k.new" && mv -f "$T/$k.new" "$T/$k"; then :
-        else rm -f "$T/$k.new"; fail "cannot write $T/$k"; fi
+        if cp "$D/keys/$k" "$T/$k$NEW" 2>/dev/null && chmod 644 "$T/$k$NEW" && mv -f "$T/$k$NEW" "$T/$k"; then :
+        else rm -f "${T:?}/$k$NEW"; fail "cannot write $T/$k"; fi
     done
 }
 runtime_off() {
-    rm -f "$MODE" "$VIDEO" "$FLAG" "$TURNSFILE" "$CPSWITCH"
+    rm -f "$MODE" "$VIDEO" "$FLAG" "$TURNSFILE" "$CPSWITCH" "$CPTSWITCH" "$CPTREJ" "$TURNSFILE.cpt"
     for k in $KEYS; do rm -f "$T/$k"; done
 }
 nav_known() {  # are the navigation libraries the ones the hook was made for?
@@ -201,7 +272,7 @@ nav_known() {  # are the navigation libraries the ones the hook was made for?
         *" $(md5sum "$NAV_AFW" 2>/dev/null | cut -c1-32):$(md5sum "$NAV_LOGIC" 2>/dev/null | cut -c1-32) "*) ;;
         *) return 1 ;;
     esac
-    echo "$sig" > "$NAV_OK" 2>/dev/null
+    [ "$EARLY" = 1 ] || echo "$sig" > "$NAV_OK" 2>/dev/null       # --early writes only in /tmp
     return 0
 }
 cp_known() {   # is the CarPlay receiver the one our library was made for (and is there a CarPlay service)?
@@ -214,7 +285,20 @@ cp_known() {   # is the CarPlay receiver the one our library was made for (and i
         *" $(md5sum "$CP_RECV" 2>/dev/null | cut -c1-32) "*) ;;
         *) return 1 ;;
     esac
-    echo "$cp_sig" > "$CP_OK" 2>/dev/null
+    [ "$EARLY" = 1 ] || echo "$cp_sig" > "$CP_OK" 2>/dev/null
+    return 0
+}
+iap_known() {  # version 10: are libiap.so and ipod-player the ones our manoeuvre library was made for (and is there their service)?
+    [ -f "$IAP_LIB" ] && [ -f "$IAP_PLAYER" ] || return 1
+    [ -f "$SYSD/$CPTUNIT" ] || [ -f "$R/lib/systemd/system/$CPTUNIT" ] || return 1
+    ik_sig=$(ls -l "$IAP_LIB" "$IAP_PLAYER" 2>/dev/null)
+    # checked before and neither size nor time changed since: no md5 at every boot
+    [ -f "$IAP_OK" ] && [ "$(cat "$IAP_OK" 2>/dev/null)" = "$ik_sig" ] && return 0
+    case " $IAP_MD5S " in
+        *" $(md5sum "$IAP_LIB" 2>/dev/null | cut -c1-32):$(md5sum "$IAP_PLAYER" 2>/dev/null | cut -c1-32) "*) ;;
+        *) return 1 ;;
+    esac
+    [ "$EARLY" = 1 ] || echo "$ik_sig" > "$IAP_OK" 2>/dev/null
     return 0
 }
 cp_words_ok() { # WORDS: every word "name=number" with a name our CarPlay library knows (the library checks the numbers)
@@ -285,12 +369,28 @@ cppart_off() {
     rmdir "$D/preload" 2>/dev/null
     return 0
 }
+cptpart_on() { # version 10: our part of the shared LD_PRELOAD list of mms-device-monitor (no order of its own)
+    if [ ! -f "$CPTPART" ] || [ "$(cat "$CPTPART")" != "$CPTLIB" ]; then
+        if mkdir -p "$D/preload" && echo "$CPTLIB" > "$CPTPART"; then say "our part of the shared LD_PRELOAD list of mms-device-monitor (the CarPlay manoeuvres): $CPTPART"
+        else fail "cannot write $CPTPART"; fi
+    fi
+}
+cptpart_off() {
+    if [ -e "$CPTPART" ]; then
+        rm -f "$CPTPART"
+        if [ -e "$CPTPART" ]; then fail "cannot remove $CPTPART"; else say "our part of the shared LD_PRELOAD list of mms-device-monitor removed"; fi
+    fi
+    rmdir "$D/preload" 2>/dev/null
+    return 0
+}
 drop_dir() {   # drop_dir <folder> <marker>: only a folder this feature made, and only when empty
     [ -e "$2" ] || return 0
     if [ ! -d "$1" ]; then
         rm -f "$2"
     elif [ -z "$(ls -A "$1" 2>/dev/null)" ]; then
-        rw; rmdir "$1" && rm -f "$2" && say "removed $1 (made by this feature, now empty)"
+        rw
+        if rmdir "$1"; then rm -f "$2"; say "removed $1 (made by this feature, now empty)"
+        else fail "cannot remove $1 (made by this feature, now empty)"; fi
     fi
 }
 nomap_off() {  # our drop-in for the navigation away, and the flag (without it the hook changes nothing)
@@ -309,8 +409,8 @@ navdrop_on() {  # navdrop_on <libraries, as the navigation sees them>: our drop-
 # feature-apply.sh of this feature from its config:
 #   libnacu06nomap.so (HIDE_UNMAPPED=1)  no \"Area not mapped\" on the cluster
 #                                        while our picture is drawn there
-#   libnacu06nav.so   (TURNS=15 or 17)   the phone's maneuvers on the cluster's
-#                                        own navigation widget
+#   libnacu06nav.so   (TURNS=15 or 17,   the phone's maneuvers on the cluster's
+#                     CARPLAY_TURNS=1)   own navigation widget (the iPhone's too)
 # Only for the navigation libraries of NAC 44.07.33.32 and 44.06.44.22. Removed again by
 # uninstall.sh / DISABLED / the settings. Takes effect when the navigation
 # starts (reboot). A library that is missing is only skipped by the loader.
@@ -321,7 +421,7 @@ Environment=\"LD_PRELOAD=$1\""
         else rm -f "$NAVMADE.new"; fail "cannot write $NAVMADE"; return 1; fi
     fi
     if [ ! -d "$NAVDROPDIR" ]; then
-        rw; mkdir -p "$NAVDROPDIR" && : > "$MADE_NAVDIR" || fail "cannot make $NAVDROPDIR"
+        rw; touch "$MADE_NAVDIR" && mkdir -p "$NAVDROPDIR" || { rm -f "$MADE_NAVDIR"; fail "cannot make $NAVDROPDIR"; }
     fi
     [ -d "$NAVDROPDIR" ] && put "$NAVMADE" "$NAVDROP" 644
 }
@@ -347,7 +447,8 @@ part_off() {
 sync_list() {  # the framework writes the shared drop-in from the parts of all features
     if [ -f "$SYNC" ]; then
         sh "$SYNC" || fail "the shared LD_PRELOAD list could not be written (the lines with !! above)"
-    elif [ -e "$D/DISABLED" ] && ! grep -qF "$USBLIB" "$SHARED" 2>/dev/null && ! grep -qF "$CPLIB" "$CPSHARED" 2>/dev/null; then
+    elif [ -e "$D/DISABLED" ] && ! grep -qF "$USBLIB" "$SHARED" 2>/dev/null && ! grep -qF "$CPLIB" "$CPSHARED" 2>/dev/null &&
+         ! grep -qF "$CPTLIB" "$CPTSHARED" 2>/dev/null; then
         :   # switching off with no framework there (an uninstall when nothing is installed): no list names our libraries
     else
         fail "the framework's $SYNC is missing - run install.sh of this feature again"
@@ -359,115 +460,14 @@ units_off() {  # units_off <why> <unit>...: stopped (the cluster goes back to th
         if [ -e "$SYSD/$u" ] || [ -L "$WANTSDIR/$u" ] || [ -e "$WANTSDIR/$u" ]; then
             systemctl stop "$u" 2>/dev/null
         fi
-        for f in "$WANTSDIR/$u" "$SYSD/$u"; do
+        for f in "$WANTSDIR/$u" "$EARLYDIR/$u" "$SYSD/$u"; do     # EARLYDIR: only EARLYUNIT has its link there
             [ -e "$f" ] || [ -L "$f" ] || continue
             rw; rm -f "$f"
             if [ -e "$f" ] || [ -L "$f" ]; then fail "cannot remove $f"; else say "$uo_why - removed $f"; fi
         done
     done
 }
-first_lib() { sed -n 's/^Environment="LD_PRELOAD=\([^ "]*\).*$/\1/p' "$SHARED" 2>/dev/null; }
-# FULL_HEIGHT of the config: an even number 16...480 - at most three digits,
-# no zero in front (the shells do not agree on what such a number is).
-# The same lines are in cluster-run.sh, which hands the number to the display program.
-full_height_ok() {
-    case "$1" in ''|0*|*[!0-9]*|????*) return 1 ;; esac
-    case "$1" in *[02468]) ;; *) return 1 ;; esac
-    [ "$1" -ge 16 ] && [ "$1" -le 480 ]
-}
-
-PICTURE=""; SRC_FULL=0,62,800,354; SRC_WINDOW=120,80,560,342; ONLY_OFF_SCREEN=0; HIDE_UNMAPPED=1; EXTRA=""; CLUSTER_PICTURE=1; TURNS=17
-CARPLAY=1; CARPLAY_PICTURE=""; FULL_HEIGHT=354
-CARPLAY_CLUSTER_FPS=15; CARPLAY_MAIN_FPS=25       # version 7; a config of an older package has no such lines
-CARPLAY_CLUSTER_WINDOW=2; CARPLAY_CLUSTER_TCP_KB=32; CARPLAY_CLUSTER_CATCHUP_MS=700   # version 9, as those
-[ -r "$D/config" ] && . "$D/config"
-
-if [ "$1" = "--status" ]; then
-    say "state: $([ -e "$D/DISABLED" ] && echo "DISABLED (switched off)" || echo "on")$([ "$CLUSTER_PICTURE" = 0 ] && echo "; CLUSTER_PICTURE=0 - the link alone: no decoder, no display program, no navigation hook")$([ "$CLUSTER_PICTURE" = 2 ] && echo "; CLUSTER_PICTURE=2 - decoded but not drawn: no display program, no navigation hook")"
-    say "  config: PICTURE=\"$PICTURE\" SRC_FULL=$SRC_FULL FULL_HEIGHT=$FULL_HEIGHT SRC_WINDOW=$SRC_WINDOW ONLY_OFF_SCREEN=$ONLY_OFF_SCREEN HIDE_UNMAPPED=$HIDE_UNMAPPED TURNS=$TURNS EXTRA=\"$EXTRA\" ($D/config)"
-    if full_height_ok "$FULL_HEIGHT"; then
-        [ "$FULL_HEIGHT" -eq 354 ] || say "  full view: FULL_HEIGHT=$FULL_HEIGHT - the picture takes $FULL_HEIGHT rows of the cluster's frame (354 without the setting)"
-    else say "  full view: FULL_HEIGHT=$FULL_HEIGHT is not an even number 16...480 - taken as 354"; fi
-    case "$TURNS" in
-        0)  say "  maneuvers: TURNS=0 - the phone's maneuvers are not shown on the cluster's navigation widget" ;;
-        15) say "  maneuvers: TURNS=15 - on the cluster's navigation widget, the phone is asked as the NAC's library asks (protocol 1.5: the arrow, the distance, the road)" ;;
-        17) say "  maneuvers: TURNS=17 - on the cluster's navigation widget, the phone is told protocol 1.7 (also lanes and the arrival line with Google Maps)" ;;
-        *)  say "  maneuvers: TURNS=$TURNS is not 0, 15 or 17 - taken as 0" ;;
-    esac
-    if [ -f "$SHARED" ] && grep -qF "$USBLIB" "$SHARED"; then
-        if [ "$(first_lib)" = "$USBLIB" ]; then sh_t="in it, first"; else sh_t="in it, but NOT first (sh $D/feature-apply.sh puts it right)"; fi
-    else sh_t="NOT in it"; fi
-    say "  link library: our part $PART: $(present "$PART"), order $(cat "$ORDER" 2>/dev/null || echo "not set"); the shared drop-in $SHARED: $(present "$SHARED"), our library $sh_t"
-    say "  in $T for the next phone session: mode \"$(cat "$MODE" 2>/dev/null)\"; picture \"$(cat "$VIDEO" 2>/dev/null)\"; our keys: $(for k in $KEYS; do [ -s "$T/$k" ] && printf 'yes ' || printf 'NO '; done)(kept in $D/keys: $(for k in $KEYS; do [ -s "$D/keys/$k" ] && printf 'yes ' || printf 'NO '; done))"
-    for u in $UNITS; do
-        say "  unit $SYSD/$u: $(present "$SYSD/$u"), enabled: $(present "$WANTSDIR/$u")"
-    done
-    say "  program files: $(present "$D/libnacu06usb.so") / $(present "$D/libnacu06dec.so") / $(present "$D/nacu06-clustermap") / $(present "$D/libnacu06nomap.so") / $(present "$D/libnacu06nav.so")"
-    if [ "$HIDE_UNMAPPED" = 1 ] || [ "$TURNS" = 15 ] || [ "$TURNS" = 17 ] || [ -e "$NAVDROP" ]; then
-        say "  navigation drop-in (no \"Area not mapped\" over our picture; the maneuvers)  $NAVDROP: $(present "$NAVDROP")$([ -f "$NAVDROP" ] && echo ", it loads: $(sed -n 's/^Environment="LD_PRELOAD=\(.*\)"$/\1/p' "$NAVDROP" | sed "s|/opt/nac-unchained/features/$ID/||g")")"
-    else
-        say "  navigation hooks: switched off in the config (HIDE_UNMAPPED=$HIDE_UNMAPPED, TURNS=$TURNS), the drop-in is not there"
-    fi
-    case "$CARPLAY" in
-        0) say "  CarPlay: CARPLAY=0 - the CarPlay service stays stock, no map of the iPhone on the cluster" ;;
-        1) if [ "$CLUSTER_PICTURE" = 1 ]; then say "  CarPlay: CARPLAY=1 - the map of the iPhone on the cluster (CARPLAY_PICTURE=\"$CARPLAY_PICTURE\"$([ -z "$CARPLAY_PICTURE" ] && echo ": the seen part is SRC_FULL"))"
-           else say "  CarPlay: CARPLAY=1, but CLUSTER_PICTURE=$CLUSTER_PICTURE - nothing is drawn on the cluster, the CarPlay service stays stock"; fi ;;
-        *) say "  CarPlay: CARPLAY=$CARPLAY is not 0 or 1 - taken as 0" ;;
-    esac
-    if [ "$CARPLAY" = 1 ] && [ "$CLUSTER_PICTURE" = 1 ]; then
-        if fps_ok "$CARPLAY_CLUSTER_FPS"; then st_c=$CARPLAY_CLUSTER_FPS; else st_c="\"$CARPLAY_CLUSTER_FPS\" (not a number 1...60: 15 is used)"; fi
-        grep -q '^CARPLAY_CLUSTER_FPS=' "$D/config" 2>/dev/null || st_c="$st_c (the line is not in the config: the default)"
-        if [ "$CARPLAY_MAIN_FPS" = 0 ]; then st_m="0 (as the receiver tells it: 30)"
-        elif fps_ok "$CARPLAY_MAIN_FPS"; then st_m=$CARPLAY_MAIN_FPS
-        else st_m="\"$CARPLAY_MAIN_FPS\" (not 0 or a number 1...60: 25 is used)"; fi
-        grep -q '^CARPLAY_MAIN_FPS=' "$D/config" 2>/dev/null || st_m="$st_m (the line is not in the config: the default)"
-        say "  CarPlay pictures a second at most, as the iPhone is told: the cluster CARPLAY_CLUSTER_FPS=$st_c, the main screen CARPLAY_MAIN_FPS=$st_m"
-        say "  CarPlay map on the cluster kept close to the iPhone - A (the window to the decoder, the room of the stream): $(lag_status CARPLAY_CLUSTER_WINDOW "$CARPLAY_CLUSTER_WINDOW" 1 32 2), $(lag_status CARPLAY_CLUSTER_TCP_KB "$CARPLAY_CLUSTER_TCP_KB" 16 4096 32); B (the catch-up): $(lag_status CARPLAY_CLUSTER_CATCHUP_MS "$CARPLAY_CLUSTER_CATCHUP_MS" 200 10000 700)"
-    fi
-    if [ -f "$CPSHARED" ] && grep -qF "$CPLIB" "$CPSHARED"; then cp_t="in it"; else cp_t="NOT in it"; fi
-    say "  CarPlay library: our part $CPPART: $(present "$CPPART"); the shared drop-in $CPSHARED: $(present "$CPSHARED"), our library $cp_t; in $T for the CarPlay service: \"$(cat "$CPSWITCH" 2>/dev/null)\""
-    say "  CarPlay decoder: unit $SYSD/$CPDECUNIT: $(present "$SYSD/$CPDECUNIT"), enabled: $(present "$WANTSDIR/$CPDECUNIT"); files: $(present "$D/libnacu06cpalt.so") / $(present "$D/nacu06-cpdec")"
-    if [ -z "$R" ]; then
-        cp_p=""
-        for cp_d in /proc/[0-9]*; do
-            cp_c=""; { read -r cp_c < "$cp_d/comm"; } 2>/dev/null
-            [ "$cp_c" = conn_DigitalIPo ] && cp_p=${cp_d##*/}
-        done
-        if [ -z "$cp_p" ]; then cp_t="the CarPlay service does not run"
-        elif grep -q libnacu06cpalt "/proc/$cp_p/maps" 2>/dev/null; then cp_t="loaded in the CarPlay service"
-        else cp_t="NOT loaded in the CarPlay service (it gets it when the service starts - reboot)"; fi
-        say "  running now: CarPlay library $cp_t; CarPlay decoder $(systemctl is-active $CPDECUNIT 2>&1)"
-        [ -f "$T/nacu06-cpalt.log" ] && grep -E "the receiver is|words not understood|could not put" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay library's last words: /"
-        [ -f "$T/nacu06-cpalt.log" ] && grep -E "since the last line|in all: the most behind" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay map's last measure: /"
-        p=$(pidof conn_AndroidAutoProjection.out 2>/dev/null | cut -d' ' -f1)
-        if [ -z "$p" ]; then t="the Android Auto service does not run"
-        elif grep -q libnacu06usb "/proc/$p/maps" 2>/dev/null; then t="loaded in the Android Auto service"
-        else t="NOT loaded in the Android Auto service (it gets it when the service starts - reboot)"; fi
-        say "  running now: link library $t"
-        say "  running now: decoder $(systemctl is-active nacu06-decoder.service 2>&1), display program $(pidof nacu06-clustermap >/dev/null 2>&1 && echo running || echo "not running"); frame file $T/nacu06-cluster-frame $(present "$T/nacu06-cluster-frame")"
-        n=$(pidof NavigationApp 2>/dev/null | cut -d' ' -f1)
-        if [ -z "$n" ]; then h="the navigation does not run"
-        elif grep -q libnacu06nomap "/proc/$n/maps" 2>/dev/null; then h="loaded in the navigation"
-        else h="NOT loaded in the navigation (it gets it when the navigation starts - reboot)"; fi
-        say "  running now: navigation hook $h; flag $FLAG: $(cat "$FLAG" 2>/dev/null || echo "none (our picture is not on the cluster)")"
-        if [ -z "$n" ]; then h="the navigation does not run"
-        elif grep -q libnacu06nav "/proc/$n/maps" 2>/dev/null; then h="loaded in the navigation"
-        else h="NOT loaded in the navigation (it gets it when the navigation starts - reboot)"; fi
-        say "  running now: maneuver hook $h; the link's command file $TURNSFILE: $(present "$TURNSFILE")"
-        [ -f "$T/nacu06-usb.log" ] && grep -E "the cluster's picture|picture settings are refused|certificate authority and the key|cannot be read" "$T/nacu06-usb.log" | tail -n 2 | sed "s/^/$ID:   the link's last words: /"
-    fi
-    exit 0
-fi
-
-if [ -e "$D/DISABLED" ]; then
-    units_off DISABLED $UNITS $CPDECUNIT
-    part_off
-    cppart_off
-    sync_list
-    drop_dir "$WANTSDIR" "$MADE_WANTS"
-    nomap_off
-    runtime_off
-else
+mode_decide() { # what the link is told when a phone's session begins: MODE_WORDS, and TURNS_ON (the phone's maneuvers)
     [ "$CLUSTER_PICTURE" = 0 ] && MODE_WORDS="link"     # the link alone: the phone is not told about a cluster display
     # ---- the phone's maneuvers on the cluster's own navigation widget (TURNS): the link gets its word only when the
     # hook that draws them can be loaded into the navigation - otherwise the phone would be told of a widget nobody fills
@@ -484,12 +484,12 @@ else
     esac
     [ "$TURNS_ON" = 15 ] && MODE_WORDS="$MODE_WORDS turns"
     [ "$TURNS_ON" = 17 ] && MODE_WORDS="$MODE_WORDS turns17"
-    [ "$TURNS_ON" = 0 ] && rm -f "$TURNSFILE"
-    runtime_on                              # first: before the Android Auto service can start
-    if [ -f "$D/libnacu06usb.so" ]; then part_on; else fail "$D/libnacu06usb.so is missing - run install.sh again"; fi
-    # ---- CarPlay (CARPLAY): the map of the iPhone on the cluster. Our library goes into the CarPlay service only
-    # when everything that shows its pictures is there and the receiver is the known one - otherwise the iPhone
-    # would be told of a screen nobody shows (or a receiver we do not know would be touched)
+    return 0
+}
+cp_decide() {   # the map of the iPhone on the cluster (CARPLAY): CP_ON, and CP_TEXT = the words for our library
+    # Our library goes into the CarPlay service only when everything that shows its pictures is there and the
+    # receiver is the known one - otherwise the iPhone would be told of a screen nobody shows (or a receiver we
+    # do not know would be touched)
     CP_ON=0
     case "$CARPLAY" in
         0) ;;
@@ -526,38 +526,241 @@ else
         [ "$LW_BAD" = 1 ] && fail "CARPLAY_CLUSTER_TCP_KB in $D/config must be 0 or a number 16...4096 (it is \"$CARPLAY_CLUSTER_TCP_KB\") - 32 is used"
         lag_word "$CARPLAY_CLUSTER_CATCHUP_MS" 200 10000 700; CP_KEY=$LW
         [ "$LW_BAD" = 1 ] && fail "CARPLAY_CLUSTER_CATCHUP_MS in $D/config must be 0 or a number 200...10000 (it is \"$CARPLAY_CLUSTER_CATCHUP_MS\") - 700 is used"
-        tmp_put "on${CP_WORDS:+ $CP_WORDS} fps=$CP_CF${CP_MF:+ mfps=$CP_MF} win=$CP_WIN tq=$CP_TQ key=$CP_KEY" "$CPSWITCH"     # before the CarPlay service can start
+        CP_TEXT="on${CP_WORDS:+ $CP_WORDS} fps=$CP_CF${CP_MF:+ mfps=$CP_MF} win=$CP_WIN tq=$CP_TQ key=$CP_KEY"
+    fi
+}
+cpt_decide() {  # version 10: the iPhone's manoeuvres on the cluster's own navigation widget (CARPLAY_TURNS): CPT_ON, CPT_TEXT
+    # Our library goes into ipod-player (through mms-device-monitor) only when the hook that draws them can be
+    # loaded into the navigation and libiap.so and ipod-player are the known ones - otherwise the iPhone would be
+    # asked for a route nobody shows (or a library we do not know would be touched). With or without CARPLAY (the map).
+    CPT_ON=0
+    case "$CARPLAY_TURNS" in
+        0) ;;
+        1)
+            if [ "$CLUSTER_PICTURE" != 1 ]; then :      # the link alone / decoded but not drawn: no manoeuvres either
+            elif [ ! -f "$D/libnacu06cpturns.so" ] || [ ! -f "$D/libnacu06nav.so" ]; then
+                fail "$D/libnacu06cpturns.so or libnacu06nav.so is missing - run install.sh again (no CarPlay manoeuvres on the cluster until then)"
+            elif ! nav_known; then
+                fail "the navigation libraries are not known ones (NAC 44.07.33.32 or 44.06.44.22) - no CarPlay manoeuvres on the cluster (CARPLAY_TURNS=0 in the config ends this message)"
+            elif iap_known; then CPT_ON=1
+            else fail "libiap.so or ipod-player is not a known one (NAC 44.07.33.32 or 44.06.44.22), or there is no $CPTUNIT - no CarPlay manoeuvres on the cluster, ipod-player stays stock (CARPLAY_TURNS=0 in the config ends this message)"
+            fi ;;
+        *) fail "CARPLAY_TURNS in $D/config must be 0 or 1 (it is \"$CARPLAY_TURNS\") - no CarPlay manoeuvres on the cluster" ;;
+    esac
+    if [ "$CPT_ON" = 1 ]; then
+        lag_word "$CARPLAY_TURNS_DELAY_MS" 1 30000 8000; CPT_DELAY=$LW
+        [ "$LW_BAD" = 1 ] && fail "CARPLAY_TURNS_DELAY_MS in $D/config must be a number 0...30000 (it is \"$CARPLAY_TURNS_DELAY_MS\") - 8000 is used"
+        CPT_TEXT="on=1 delay=$CPT_DELAY"
+    fi
+}
+first_lib() { sed -n 's/^Environment="LD_PRELOAD=\([^ "]*\).*$/\1/p' "$SHARED" 2>/dev/null; }
+# FULL_HEIGHT of the config: an even number 16...480 - at most three digits,
+# no zero in front (the shells do not agree on what such a number is).
+# The same lines are in cluster-run.sh, which hands the number to the display program.
+full_height_ok() {
+    case "$1" in ''|0*|*[!0-9]*|????*) return 1 ;; esac
+    case "$1" in *[02468]) ;; *) return 1 ;; esac
+    [ "$1" -ge 16 ] && [ "$1" -le 480 ]
+}
+
+PICTURE=""; SRC_FULL=0,62,800,354; SRC_WINDOW=120,80,560,342; ONLY_OFF_SCREEN=0; HIDE_UNMAPPED=1; EXTRA=""; CLUSTER_PICTURE=1; TURNS=17
+CARPLAY=1; CARPLAY_PICTURE=""; FULL_HEIGHT=354
+CARPLAY_CLUSTER_FPS=15; CARPLAY_MAIN_FPS=25       # version 7; a config of an older package has no such lines
+CARPLAY_CLUSTER_WINDOW=2; CARPLAY_CLUSTER_TCP_KB=32; CARPLAY_CLUSTER_CATCHUP_MS=700   # version 9, as those
+CARPLAY_TURNS=1; CARPLAY_TURNS_DELAY_MS=8000      # version 10, as those
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"     # it may have been edited on Windows
+
+if [ "$1" = "--status" ]; then
+    say "state: $([ -e "$D/DISABLED" ] && echo "DISABLED (switched off)" || echo "on")$([ "$CLUSTER_PICTURE" = 0 ] && echo "; CLUSTER_PICTURE=0 - the link alone: no decoder, no display program, no navigation hook")$([ "$CLUSTER_PICTURE" = 2 ] && echo "; CLUSTER_PICTURE=2 - decoded but not drawn: no display program, no navigation hook")"
+    say "  config: PICTURE=\"$PICTURE\" SRC_FULL=$SRC_FULL FULL_HEIGHT=$FULL_HEIGHT SRC_WINDOW=$SRC_WINDOW ONLY_OFF_SCREEN=$ONLY_OFF_SCREEN HIDE_UNMAPPED=$HIDE_UNMAPPED TURNS=$TURNS EXTRA=\"$EXTRA\" ($D/config)"
+    if full_height_ok "$FULL_HEIGHT"; then
+        [ "$FULL_HEIGHT" -eq 354 ] || say "  full view: FULL_HEIGHT=$FULL_HEIGHT - the picture takes $FULL_HEIGHT rows of the cluster's frame (354 without the setting)"
+    else say "  full view: FULL_HEIGHT=$FULL_HEIGHT is not an even number 16...480 - taken as 354"; fi
+    case "$TURNS" in
+        0)  say "  maneuvers: TURNS=0 - the phone's maneuvers are not shown on the cluster's navigation widget" ;;
+        15) say "  maneuvers: TURNS=15 - on the cluster's navigation widget, the phone is asked as the NAC's library asks (protocol 1.5: the arrow, the distance, the road)" ;;
+        17) say "  maneuvers: TURNS=17 - on the cluster's navigation widget, the phone is told protocol 1.7 (also lanes and the arrival line with Google Maps)" ;;
+        *)  say "  maneuvers: TURNS=$TURNS is not 0, 15 or 17 - taken as 0" ;;
+    esac
+    if [ -f "$SHARED" ] && grep -qF "$USBLIB" "$SHARED"; then
+        if [ "$(first_lib)" = "$USBLIB" ]; then sh_t="in it, first"; else sh_t="in it, but NOT first (sh $D/feature-apply.sh puts it right)"; fi
+    else sh_t="NOT in it"; fi
+    say "  link library: our part $PART: $(present "$PART"), order $(cat "$ORDER" 2>/dev/null || echo "not set"); the shared drop-in $SHARED: $(present "$SHARED"), our library $sh_t"
+    say "  in $T for the next phone session: mode \"$(cat "$MODE" 2>/dev/null)\"; picture \"$(cat "$VIDEO" 2>/dev/null)\"; our keys: $(for k in $KEYS; do [ -s "$T/$k" ] && printf 'yes ' || printf 'NO '; done)(kept in $D/keys: $(for k in $KEYS; do [ -s "$D/keys/$k" ] && printf 'yes ' || printf 'NO '; done))"
+    for u in $UNITS; do
+        say "  unit $SYSD/$u: $(present "$SYSD/$u"), enabled: $(present "$WANTSDIR/$u")"
+    done
+    say "  program files: $(present "$D/libnacu06usb.so") / $(present "$D/libnacu06dec.so") / $(present "$D/nacu06-clustermap") / $(present "$D/libnacu06nomap.so") / $(present "$D/libnacu06nav.so")"
+    if [ "$HIDE_UNMAPPED" = 1 ] || [ "$TURNS" = 15 ] || [ "$TURNS" = 17 ] || [ "$CARPLAY_TURNS" = 1 ] || [ -e "$NAVDROP" ]; then
+        say "  navigation drop-in (no \"Area not mapped\" over our picture; the maneuvers)  $NAVDROP: $(present "$NAVDROP")$([ -f "$NAVDROP" ] && echo ", it loads: $(sed -n 's/^Environment="LD_PRELOAD=\(.*\)"$/\1/p' "$NAVDROP" | sed "s|/opt/nac-unchained/features/$ID/||g")")"
+    else
+        say "  navigation hooks: switched off in the config (HIDE_UNMAPPED=$HIDE_UNMAPPED, TURNS=$TURNS, CARPLAY_TURNS=$CARPLAY_TURNS), the drop-in is not there"
+    fi
+    case "$CARPLAY" in
+        0) say "  CarPlay: CARPLAY=0 - the CarPlay service stays stock, no map of the iPhone on the cluster" ;;
+        1) if [ "$CLUSTER_PICTURE" = 1 ]; then say "  CarPlay: CARPLAY=1 - the map of the iPhone on the cluster (CARPLAY_PICTURE=\"$CARPLAY_PICTURE\"$([ -z "$CARPLAY_PICTURE" ] && echo ": the seen part is SRC_FULL"))"
+           else say "  CarPlay: CARPLAY=1, but CLUSTER_PICTURE=$CLUSTER_PICTURE - nothing is drawn on the cluster, the CarPlay service stays stock"; fi ;;
+        *) say "  CarPlay: CARPLAY=$CARPLAY is not 0 or 1 - taken as 0" ;;
+    esac
+    if [ "$CARPLAY" = 1 ] && [ "$CLUSTER_PICTURE" = 1 ]; then
+        if fps_ok "$CARPLAY_CLUSTER_FPS"; then st_c=$CARPLAY_CLUSTER_FPS; else st_c="\"$CARPLAY_CLUSTER_FPS\" (not a number 1...60: 15 is used)"; fi
+        grep -q '^CARPLAY_CLUSTER_FPS=' "$D/config" 2>/dev/null || st_c="$st_c (the line is not in the config: the default)"
+        if [ "$CARPLAY_MAIN_FPS" = 0 ]; then st_m="0 (as the receiver tells it: 30)"
+        elif fps_ok "$CARPLAY_MAIN_FPS"; then st_m=$CARPLAY_MAIN_FPS
+        else st_m="\"$CARPLAY_MAIN_FPS\" (not 0 or a number 1...60: 25 is used)"; fi
+        grep -q '^CARPLAY_MAIN_FPS=' "$D/config" 2>/dev/null || st_m="$st_m (the line is not in the config: the default)"
+        say "  CarPlay pictures a second at most, as the iPhone is told: the cluster CARPLAY_CLUSTER_FPS=$st_c, the main screen CARPLAY_MAIN_FPS=$st_m"
+        say "  CarPlay map on the cluster kept close to the iPhone - A (the window to the decoder, the room of the stream): $(lag_status CARPLAY_CLUSTER_WINDOW "$CARPLAY_CLUSTER_WINDOW" 1 32 2), $(lag_status CARPLAY_CLUSTER_TCP_KB "$CARPLAY_CLUSTER_TCP_KB" 16 4096 32); B (the catch-up): $(lag_status CARPLAY_CLUSTER_CATCHUP_MS "$CARPLAY_CLUSTER_CATCHUP_MS" 200 10000 700)"
+    fi
+    if [ -f "$CPSHARED" ] && grep -qF "$CPLIB" "$CPSHARED"; then cp_t="in it"; else cp_t="NOT in it"; fi
+    say "  CarPlay library: our part $CPPART: $(present "$CPPART"); the shared drop-in $CPSHARED: $(present "$CPSHARED"), our library $cp_t; in $T for the CarPlay service: \"$(cat "$CPSWITCH" 2>/dev/null)\""
+    say "  CarPlay decoder: unit $SYSD/$CPDECUNIT: $(present "$SYSD/$CPDECUNIT"), enabled: $(present "$WANTSDIR/$CPDECUNIT"); files: $(present "$D/libnacu06cpalt.so") / $(present "$D/nacu06-cpdec")"
+    # version 10: the CarPlay manoeuvres
+    case "$CARPLAY_TURNS" in
+        0) say "  CarPlay manoeuvres: CARPLAY_TURNS=0 - ipod-player stays stock, no manoeuvres of the iPhone on the cluster's navigation widget" ;;
+        1) if [ "$CLUSTER_PICTURE" = 1 ]; then
+               grep -q '^CARPLAY_TURNS=' "$D/config" 2>/dev/null && st_t="" || st_t=" (the line is not in the config: the default)"
+               lag_word "$CARPLAY_TURNS_DELAY_MS" 1 30000 8000
+               if [ "$LW_BAD" = 1 ]; then st_d="\"$CARPLAY_TURNS_DELAY_MS\" (not a number 0...30000: 8000 is used)"; else st_d=$LW; fi
+               grep -q '^CARPLAY_TURNS_DELAY_MS=' "$D/config" 2>/dev/null || st_d="$st_d (the line is not in the config: the default)"
+               say "  CarPlay manoeuvres: CARPLAY_TURNS=1$st_t - an iPhone on the cable: its manoeuvres on the cluster's navigation widget; the route is asked for CARPLAY_TURNS_DELAY_MS=$st_d ms after the iPhone accepted the NAC"
+           else say "  CarPlay manoeuvres: CARPLAY_TURNS=1, but CLUSTER_PICTURE=$CLUSTER_PICTURE - no manoeuvres on the cluster, ipod-player stays stock"; fi ;;
+        *) say "  CarPlay manoeuvres: CARPLAY_TURNS=$CARPLAY_TURNS is not 0 or 1 - taken as 0" ;;
+    esac
+    if [ -f "$CPTSHARED" ] && grep -qF "$CPTLIB" "$CPTSHARED"; then cpt_t="in it"; else cpt_t="NOT in it"; fi
+    say "  CarPlay manoeuvre library: our part $CPTPART: $(present "$CPTPART"); the shared drop-in $CPTSHARED: $(present "$CPTSHARED"), our library $cpt_t; file $(present "$D/libnacu06cpturns.so"); in $T for ipod-player: \"$(cat "$CPTSWITCH" 2>/dev/null)\""
+    say "  early in the start (the words for our libraries): unit $SYSD/$EARLYUNIT: $(present "$SYSD/$EARLYUNIT"), enabled: $(present "$EARLYDIR/$EARLYUNIT"); in this start: $(if [ -s "$EARLYLOG" ]; then tail -n 1 "$EARLYLOG" | sed "s/^$ID: //"; else echo "it has not run"; fi) ($EARLYLOG)"
+    if [ -e "$CPTREJ" ]; then
+        say "  CarPlay manoeuvres: $CPTREJ is there - the iPhone did not take our component: no manoeuvres until sh $D/feature-apply.sh (or a reboot) and the iPhone plugged in again"
+    fi
+    if [ -z "$R" ]; then
+        cp_p=""; cpt_m=""; cpt_i=""
+        for cp_d in /proc/[0-9]*; do
+            cp_c=""; { read -r cp_c < "$cp_d/comm"; } 2>/dev/null
+            case "$cp_c" in
+                conn_DigitalIPo) cp_p=${cp_d##*/} ;;
+                mms-device-moni) cpt_m=${cp_d##*/} ;;                       # version 10: the service of ipod-player ...
+                ipod-player) cpt_i="$cpt_i${cpt_i:+ }${cp_d##*/}" ;;      # ... and every ipod-player (never its command line)
+            esac
+        done
+        if [ -z "$cp_p" ]; then cp_t="the CarPlay service does not run"
+        elif grep -q libnacu06cpalt "/proc/$cp_p/maps" 2>/dev/null; then cp_t="loaded in the CarPlay service"
+        else cp_t="NOT loaded in the CarPlay service (it gets it when the service starts - reboot)"; fi
+        say "  running now: CarPlay library $cp_t; CarPlay decoder $(systemctl is-active $CPDECUNIT 2>&1)"
+        if [ -z "$cpt_m" ]; then cpt_t="mms-device-monitor does not run"
+        elif grep -q libnacu06cpturns "/proc/$cpt_m/maps" 2>/dev/null; then cpt_t="loaded in mms-device-monitor"
+        else cpt_t="NOT loaded in mms-device-monitor (it gets it when the service starts - reboot)"; fi
+        cpt_c="no ipod-player of an iPhone on the cable runs now"
+        for cpt_p in $cpt_i; do
+            # the one on the cable: started by mms-device-monitor (the one of Bluetooth is started by mms)
+            [ -n "$cpt_m" ] && [ "$(sed -n 's/^PPid:[^0-9]*//p' "/proc/$cpt_p/status" 2>/dev/null)" = "$cpt_m" ] || continue
+            if grep -q libnacu06cpturns "/proc/$cpt_p/maps" 2>/dev/null; then cpt_c="loaded in ipod-player of the iPhone on the cable"
+            else cpt_c="NOT loaded in ipod-player of the iPhone on the cable"; fi
+        done
+        say "  running now: CarPlay manoeuvre library $cpt_t; $cpt_c"
+        [ -f "$T/nacu06-cpturns.log" ] && grep -E "identification ACCEPTED|identification REJECTED|nothing done|ready: the identification" "$T/nacu06-cpturns.log" | tail -n 1 | cut -c1-220 | sed "s/^/$ID:   the CarPlay manoeuvre library's last words: /"
+        [ -f "$T/nacu06-cpturns.log" ] && grep -E ": route guidance from the iPhone " "$T/nacu06-cpturns.log" | tail -n 1 | cut -c1-220 | sed "s/^/$ID:   the CarPlay manoeuvres so far: /"
+        [ -f "$T/nacu06-cpalt.log" ] && grep -E "the receiver is|words not understood|could not put" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay library's last words: /"
+        [ -f "$T/nacu06-cpalt.log" ] && grep -E "since the last line|in all: the most behind" "$T/nacu06-cpalt.log" | tail -n 1 | sed "s/^/$ID:   the CarPlay map's last measure: /"
+        p=$(pidof conn_AndroidAutoProjection.out 2>/dev/null | cut -d' ' -f1)
+        if [ -z "$p" ]; then t="the Android Auto service does not run"
+        elif grep -q libnacu06usb "/proc/$p/maps" 2>/dev/null; then t="loaded in the Android Auto service"
+        else t="NOT loaded in the Android Auto service (it gets it when the service starts - reboot)"; fi
+        say "  running now: link library $t"
+        say "  running now: decoder $(systemctl is-active nacu06-decoder.service 2>&1), display program $(pidof nacu06-clustermap >/dev/null 2>&1 && echo running || echo "not running"); frame file $T/nacu06-cluster-frame $(present "$T/nacu06-cluster-frame")"
+        n=$(pidof NavigationApp 2>/dev/null | cut -d' ' -f1)
+        if [ -z "$n" ]; then h="the navigation does not run"
+        elif grep -q libnacu06nomap "/proc/$n/maps" 2>/dev/null; then h="loaded in the navigation"
+        else h="NOT loaded in the navigation (it gets it when the navigation starts - reboot)"; fi
+        say "  running now: navigation hook $h; flag $FLAG: $(cat "$FLAG" 2>/dev/null || echo "none (our picture is not on the cluster)")"
+        if [ -z "$n" ]; then h="the navigation does not run"
+        elif grep -q libnacu06nav "/proc/$n/maps" 2>/dev/null; then h="loaded in the navigation"
+        else h="NOT loaded in the navigation (it gets it when the navigation starts - reboot)"; fi
+        say "  running now: maneuver hook $h; the link's command file $TURNSFILE: $(present "$TURNSFILE")"
+        [ -f "$T/nacu06-usb.log" ] && grep -E "the cluster's picture|picture settings are refused|certificate authority and the key|cannot be read" "$T/nacu06-usb.log" | tail -n 2 | sed "s/^/$ID:   the link's last words: /"
+    fi
+    exit 0
+fi
+
+if [ "$EARLY" = 1 ]; then       # nacu06-early.service: the words for our libraries, before a phone in the socket begins its session
+    say "early in the start, second $(uptime_s): the words for our libraries"
+    if [ -e "$D/DISABLED" ]; then
+        say "  none - the feature is switched off (DISABLED)"
+    else
+        cp_decide; cpt_decide; mode_decide
+        [ "$CP_ON" = 1 ] && tmp_put "$CP_TEXT" "$CPSWITCH" && say "  CarPlay, the map (our library in the CarPlay service), $CPSWITCH: \"$CP_TEXT\""
+        [ "$CPT_ON" = 1 ] && tmp_put "$CPT_TEXT" "$CPTSWITCH" && say "  CarPlay, the manoeuvres (our library in ipod-player), $CPTSWITCH: \"$CPT_TEXT\""
+        [ "$CP_ON" = 0 ] && [ "$CPT_ON" = 0 ] && say "  CarPlay: none - CARPLAY=$CARPLAY, CARPLAY_TURNS=$CARPLAY_TURNS, CLUSTER_PICTURE=$CLUSTER_PICTURE"
+        runtime_on
+        ek=0; for k in $KEYS; do [ -s "$T/$k" ] && ek=$((ek + 1)); done
+        say "  Android Auto (our link in its service), $MODE: \"$(cat "$MODE" 2>/dev/null)\"; $VIDEO: \"$(cat "$VIDEO" 2>/dev/null)\"; our keys: $ek of 3"
+    fi
+    say "done, second $(uptime_s)"
+    [ "$FAILS" = 0 ]; exit
+fi
+
+if [ -e "$D/DISABLED" ]; then
+    units_off DISABLED $UNITS $CPDECUNIT $EARLYUNIT
+    part_off
+    cppart_off
+    cptpart_off
+    sync_list
+    drop_dir "$WANTSDIR" "$MADE_WANTS"
+    nomap_off
+    runtime_off
+else
+    mode_decide                             # what the link is told, and the phone's maneuvers (TURNS)
+    runtime_on                              # first: before the Android Auto service can start
+    if [ -f "$D/libnacu06usb.so" ]; then part_on; else fail "$D/libnacu06usb.so is missing - run install.sh again"; fi
+    cp_decide                               # the map of the iPhone on the cluster (CARPLAY)
+    if [ "$CP_ON" = 1 ]; then
+        tmp_put "$CP_TEXT" "$CPSWITCH"      # there since second 3 of the start when this is the boot hook's run (--early)
         cppart_on
     else
         rm -f "$CPSWITCH"
         cppart_off
     fi
+    cpt_decide                              # its manoeuvres on the cluster's navigation widget (CARPLAY_TURNS)
+    if [ "$CPT_ON" = 1 ]; then
+        # an iPhone that did not take our component is asked again when this script is run by hand - not by the boot
+        # hook's run (the first two minutes): a mark that is there by then was made in this very start, after --early
+        cpt_up=$(uptime_s)
+        [ "${cpt_up%%.*}" -lt 120 ] || rm -f "$CPTREJ"
+        tmp_put "$CPT_TEXT" "$CPTSWITCH"
+        cptpart_on
+    else
+        rm -f "$CPTSWITCH" "$CPTREJ"
+        cptpart_off
+    fi
+    # the command file of the navigation hook: only when neither the link nor our CarPlay library writes it
+    [ "$TURNS_ON" = 0 ] && [ "$CPT_ON" = 0 ] && rm -f "$TURNSFILE" "$TURNSFILE.cpt"
     sync_list
     # the framework of version 1 knows no order and would put feature 02 in front of us
     case "$(sed -n 's/^Environment="LD_PRELOAD=\(.*\)"$/\1/p' "$SHARED" 2>/dev/null)" in
         *02-wireless-aa*"$USBLIB"*)
             fail "in $SHARED the library of feature 02 stands before ours - a phone over Wi-Fi gets no link (and no cluster picture); is the framework older than its version 2? Copy the whole current NAC_UNCHAINED folder and run install.sh again" ;;
     esac
-    ON_UNITS=$UNITS; DRAWN=1
+    ON_UNITS="$UNITS $EARLYUNIT"; DRAWN=1
     if [ "$CLUSTER_PICTURE" = 2 ]; then
         units_off "CLUSTER_PICTURE=2" nacu06-clustermap.service
-        ON_UNITS=nacu06-decoder.service; DRAWN=0
+        ON_UNITS="nacu06-decoder.service $EARLYUNIT"; DRAWN=0
     fi
     if [ "$CP_ON" = 1 ]; then ON_UNITS="$ON_UNITS $CPDECUNIT"
     else units_off "no CarPlay map" $CPDECUNIT; fi
     if [ "$CLUSTER_PICTURE" = 0 ]; then
-        units_off "CLUSTER_PICTURE=0" $UNITS
+        units_off "CLUSTER_PICTURE=0" $UNITS $EARLYUNIT
         drop_dir "$WANTSDIR" "$MADE_WANTS"
         nomap_off
     else
     for u in $ON_UNITS; do
         [ -f "$D/$u" ] || { fail "$D/$u is missing - run install.sh again"; continue; }
         put "$D/$u" "$SYSD/$u" 644
-        if [ ! -L "$WANTSDIR/$u" ] && [ ! -e "$WANTSDIR/$u" ]; then
+        UDIR=$WANTSDIR; [ "$u" = "$EARLYUNIT" ] && UDIR=$EARLYDIR
+        if [ ! -L "$UDIR/$u" ] && [ ! -e "$UDIR/$u" ]; then
             rw
-            if [ ! -d "$WANTSDIR" ]; then mkdir -p "$WANTSDIR" && : > "$MADE_WANTS"; fi
-            if ln -s "../$u" "$WANTSDIR/$u" 2>/dev/null; then say "enabled $u"
-            else fail "cannot enable $u ($WANTSDIR/$u)"; fi
+            [ -d "$WANTSDIR" ] || { touch "$MADE_WANTS" && mkdir -p "$WANTSDIR"; } || rm -f "$MADE_WANTS"   # (the mark first: the undo must know it is ours)
+            if ln -s "../$u" "$UDIR/$u" 2>/dev/null; then say "enabled $u"
+            else fail "cannot enable $u ($UDIR/$u)"; fi
         fi
     done
     # ---- our drop-in for the navigation: no "Area not mapped" on the cluster while our picture is there
@@ -568,7 +771,8 @@ else
         else fail "the navigation libraries are not known ones (NAC 44.07.33.32 or 44.06.44.22) - \"Area not mapped\" stays as stock (HIDE_UNMAPPED=0 in the config ends this message)"
         fi
     fi
-    [ "$TURNS_ON" != 0 ] && NAVLIBS="$NAVLIBS${NAVLIBS:+ }$NAVLIB"
+    # the maneuver hook: for the phone's maneuvers (TURNS) and for the iPhone's (CARPLAY_TURNS, version 10)
+    if [ "$TURNS_ON" != 0 ] || [ "$CPT_ON" = 1 ]; then NAVLIBS="$NAVLIBS${NAVLIBS:+ }$NAVLIB"; fi
     if [ -n "$NAVLIBS" ]; then navdrop_on "$NAVLIBS"; else nomap_off; fi
     [ "$DRAWN" = 1 ] && [ "$HIDE_UNMAPPED" = 1 ] || rm -f "$FLAG"
     fi
