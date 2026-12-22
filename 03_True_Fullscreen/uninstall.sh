@@ -9,6 +9,7 @@
 # files stay). Also cleans up versions 1 and 2.
 # The shared framework goes too only when no feature is left.
 # Needs a reboot at the end (--no-reboot: do not ask, used by uninstall-all.sh).
+# Check afterwards (read-only): sh 03_True_Fullscreen/check-clean.sh
 # NACU_ROOT is only for tests on a PC (empty on the NAC).
 # ============================================================================
 R=${NACU_ROOT:-}
@@ -22,12 +23,16 @@ say() { echo "[NAC UNCHAINED/03] $*"; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 mount -o remount,rw /
 
-rc=0
-if [ -f "$FEAT/feature-apply.sh" ]; then
-    touch "$FEAT/DISABLED"
-    sh "$FEAT/feature-apply.sh"; rc=$?   # undoes every part, only our own changes
-    sh "$FEAT/feature-apply.sh" --status
+# a damaged installation (no feature-apply.sh there): undo with the one from this folder
+if [ ! -f "$FEAT/feature-apply.sh" ]; then
+    mkdir -p "$FEAT" && cp "$HERE/payload/feature-apply.sh" "$FEAT/new" && sed -i 's/\r$//' "$FEAT/new" &&
+        sed 's/\r$//' "$HERE/payload/feature-apply.sh" | cmp -s - "$FEAT/new" && mv -f "$FEAT/new" "$FEAT/feature-apply.sh" ||
+        { rm -f "$FEAT/new"; rmdir "$FEAT" 2>/dev/null; say "!! cannot copy feature-apply.sh to $FEAT (no room in /opt?) - nothing was undone, 03 stays as it is."; exit 1; }
 fi
+# without this mark feature-apply.sh would apply everything again instead of undoing it
+touch "$FEAT/DISABLED" || { say "!! cannot write $FEAT/DISABLED (no room in /opt?) - nothing was undone, 03 stays as it is."; exit 1; }
+sh "$FEAT/feature-apply.sh"; rc=$?   # undoes every part, only our own changes
+sh "$FEAT/feature-apply.sh" --status
 if [ "$rc" != 0 ]; then
     # keep the feature (marked DISABLED): the boot hook retries the undo at every
     # start, and running this uninstaller again finishes the job

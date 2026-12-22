@@ -1,7 +1,9 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 03 True fullscreen - feature-apply.sh (version 3.12, 18.12:
-# the patch places of firmware 44.06.44.22 too - each file's row by its size)
+# NAC UNCHAINED - 03 True fullscreen - feature-apply.sh (version 3.15, 22.12:
+# 3.14, after a full review - a file is written whole or not at all, what could
+# not be written is said, and no picture is left wide without what belongs to
+# it - and the emergency copy is on the disk before its file is changed)
 # Idempotent. Run by install.sh and at every boot by nac-unchained.service.
 #     sh feature-apply.sh            apply / undo according to ./config
 #     sh feature-apply.sh --status   only report, change nothing
@@ -15,12 +17,16 @@
 #             CGraphic::onSetVideoParams has no 1080p case; its default case
 #             crops the frame as if it were 800x480. Patched: 1920 / 1088.
 #  PATCH_HMI  /usr/lib/ovip/AAuto/libAAutoHMILib.so.1.0.0, 1 instruction:
-#             the picture was placed at x = 320. Patched: x = 0.
+#             the picture was placed at x = 320. Patched: x = 0. Only together
+#             with PATCH_AAP: the stock picture, 1280 px wide, belongs at 320.
+#             These three go together: with any of them 0 or not applied,
+#             Android Auto stays stock (PATCH_AAP alone changes nothing).
 #  SIDEBARS   the NAC side panels hide while the Android Auto picture is on
 #             screen and let touches through to it: a marked block in their QML
 #             + nacu-projection-watch.service. An older version of our block is
 #             replaced by the current one (still only between our marks).
-#  CARPLAY_FULLSCREEN  CarPlay across the whole screen too (needs SIDEBARS):
+#  CARPLAY_FULLSCREEN  CarPlay across the whole screen too (needs SIDEBARS, and
+#             every side panel there able to hide):
 #             /usr/lib/ovip/Conn/libCarPlayAL.so.1.0.0, 3 instructions: the
 #             iPhone is told the screen is 1920 px wide (stock: 1200) and
 #             245 / 292 mm wide (stock: 153 / 183 mm, screen types 4 / 5), so
@@ -39,8 +45,13 @@
 # Independence rules (NAC UNCHAINED README): shared system files are changed
 # only at the smallest scale and undone only there - binaries byte by byte at
 # our own places, checked by a signature of the 32 bytes of code around them;
-# QML/ini by our own marked block or one exact line. A file is never replaced
-# or restored as a whole, so other features' changes in it survive.
+# QML/ini by our own marked block or one exact line. A file never gets a stock
+# or saved text back as a whole, so other features' changes in it survive.
+# How it is written: the changed text goes into a copy next to the file, is
+# checked there and takes the file's place - never half of it (power loss, a
+# full or read-only partition). sync before every such swap: the emergency copy
+# is in /opt, another partition than the file, and nothing else would see to it
+# that the copy is written first (after a power loss it could be empty).
 # The whole-file copies in /opt/nac-unchained/backup/03-fullscreen are for
 # emergencies only.
 # NACU_ROOT / NACU_TMP are only for tests on a PC (empty on the NAC).
@@ -119,11 +130,11 @@ V2_L1='    // NACU-FULLSCREEN: whole screen width (stock Screen keeps 320 px on 
 V3D_L1='    // NACU-FULLSCREEN (NAC UNCHAINED 03): this side panel is hidden while the'
 
 AA_CFG=1; PATCH_AAP=1; PATCH_HMI=1; SIDEBARS=1; CARPLAY_FULLSCREEN=1   # a config of 3.4 has no CarPlay line: on
-[ -r "$D/config" ] && . "$D/config"
+# without carriage returns: in a config edited on Windows every "1" carries one and is not 1 (up to 3.13 that undid all of 03)
+[ -r "$D/config" ] && eval "$(tr -d '\r' < "$D/config")"
 DIS=no
 if [ -e "$D/DISABLED" ]; then AA_CFG=0; PATCH_AAP=0; PATCH_HMI=0; SIDEBARS=0; CARPLAY_FULLSCREEN=0; DIS=yes; fi
 [ "$AA_CFG" = 1 ] || { PATCH_HMI=0; SIDEBARS=0; }
-WANT_HMI=$PATCH_HMI
 
 say() { echo "$ID: $*"; }
 fail() { echo "$ID: !! $*"; FAILS=$((FAILS + 1)); }   # a requested part was not applied
@@ -135,11 +146,11 @@ mmc_rw() {   # remount rw; put it back to ro at the end only if it was ro before
     mmc_is_ro && MMC_BACK_RO=1
     mount -o remount,rw /mnt/mmc_ovip 2>/dev/null; MMC_RW=1
 }
-backup() {   # emergency copy of the file as first seen; non-zero = could not save it
+backup() {   # emergency copy of the file as first seen, whole or none; non-zero = could not save it
     b="$BKP/$(basename "$1")"
     [ -f "$b" ] && return 0
-    root_rw; mkdir -p "$BKP" && cp -p "$1" "$b" && return 0
-    fail "cannot save a copy of $1 - left unchanged"; return 1
+    root_rw; mkdir -p "$BKP" && cp -p "$1" "$b.part" && cmp -s "$1" "$b.part" && sync && mv -f "$b.part" "$b" && return 0
+    rm -f "$b.part"; fail "cannot save a copy of $1 - left unchanged"; return 1
 }
 
 # ---- binary helpers ----------------------------------------------------------------
@@ -166,7 +177,7 @@ bin_write() {   # FILE SITES new|old WIN EXPECTED-MD5: copy, write our bytes, ch
         printf "$b" | dd bs=1 seek="$o" 1<>"$t" 2>/dev/null
     done
     if [ "$(win_md5 "$t" "$4")" = "$5" ] && [ "$(fsize "$t")" = "$(fsize "$1")" ]; then
-        mv -f "$t" "$1" && return 0
+        sync; mv -f "$t" "$1" && return 0
         rm -f "$t"; say "   cannot swap the patched copy in for $1"; return 1
     fi
     rm -f "$t"; say "   the new bytes did not land in the temporary copy of $1"; return 1
@@ -233,47 +244,51 @@ cp_apply_all() {   # WANT: 1 = all 4 places patched, else none; non-zero = CarPl
     cp_undo; return 1
 }
 
-# ---- marked text blocks --------------------------------------------------------------
+# ---- text files: panels, leftovers, our cfg and unit ----------------------------------
+txt_put() {   # FILE root|mmc COMMAND [ARG...]: what COMMAND prints becomes the text of FILE; non-zero = FILE is as it was.
+    # Into a copy next to FILE (its owner and mode), compared there with a second run of COMMAND, then swapped in.
+    # (Up to 3.13 "cat new > FILE", unchecked: a full /tmp emptied a panel, a read-only partition went unnoticed.)
+    tp=$1; tn="$1.nacu03-tmp"
+    if [ "$2" = mmc ]; then mmc_rw; else root_rw; fi
+    shift 2
+    if { [ ! -f "$tp" ] || cp -p "$tp" "$tn"; } && "$@" > "$tn" && [ -s "$tn" ] &&
+        "$@" | cmp -s - "$tn" && sync && mv -f "$tn" "$tp"; then return 0; fi
+    rm -f "$tn"; say "   cannot write the whole of $tp (read-only or full?)"; return 1
+}
+leftover() {   # FILE root|mmc WHAT COMMAND [ARG...]: FILE without the lines an older version left, as COMMAND prints it
+    lf=$1; lm=$2; lw=$3; shift 3
+    "$@" | cmp -s - "$lf" && return 0      # not exactly those lines: nothing to take out
+    if txt_put "$lf" "$lm" "$@"; then say "$lw"; else fail "$lf: what an older version left there stays"; fi
+}
 blk_has() { grep -qF "$B_MARK" "$1" 2>/dev/null; }
-blk_insert() {   # FILE ANCHOR-ERE BLOCK-FILE: our block right after the first anchor line
-    awk -v bf="$3" -v re="$2" '{ print } !done && $0 ~ re { while ((getline l < bf) > 0) print l; close(bf); done = 1 }' "$1" > "$T/nacu03-blk.new"
-    if grep -qF "$E_MARK" "$T/nacu03-blk.new"; then mmc_rw; cat "$T/nacu03-blk.new" > "$1"; rm -f "$T/nacu03-blk.new"; return 0; fi
-    rm -f "$T/nacu03-blk.new"; return 1
+blk_whole() {  # FILE: every begin mark of ours is followed by our end mark (else nobody knows where our lines end)
+    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { if (p) bad = 1; p = 1 } index($0, e) { p = 0 } END { exit (p || bad) }' "$1"
 }
-blk_remove() {   # FILE: drop the lines from our begin mark to our end mark
-    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { skip = 1 } !skip { print } skip && index($0, e) { skip = 0 }' "$1" > "$T/nacu03-blk.new"
-    if ! grep -qF "$B_MARK" "$T/nacu03-blk.new"; then mmc_rw; cat "$T/nacu03-blk.new" > "$1"; rm -f "$T/nacu03-blk.new"; return 0; fi
-    rm -f "$T/nacu03-blk.new"; return 1
+blk_out() {    # FILE: its text without our block (the lines from our begin mark to our end mark)
+    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { skip = 1 } !skip { print } skip && index($0, e) { skip = 0 }' "$1"
 }
-blk_current() {   # FILE OUT: our block as it is in the file now (begin to end mark)
-    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { p = 1 } p { print } p && index($0, e) { p = 0 }' "$1" > "$2"
+blk_in() {     # FILE: our block as it is in the file now
+    awk -v b="$B_MARK" -v e="$E_MARK" 'index($0, b) { p = 1 } p { print } p && index($0, e) { p = 0 }' "$1"
 }
-blk_expected() {   # FILE OUT: our current block for this panel file; non-zero = root id not found
-    rid=$(sed -n 's/^[[:space:]]*id:[[:space:]]*\(id[LR]WHDScreenUILogicZ5\)[[:space:]]*$/\1/p' "$1" | head -n 1)
-    [ -n "$rid" ] || return 1
-    sed "s/@ROOT@/$rid/g" "$D/sidebar-block.qml" > "$2"
+blk_root() {   # FILE: the id of the panel's root element (nothing = not found)
+    sed -n 's/^[[:space:]]*id:[[:space:]]*\(id[LR]WHDScreenUILogicZ5\)[[:space:]]*$/\1/p' "$1" | head -n 1
+}
+blk_ours() {   # FILE: our current block for this panel
+    sed "s/@ROOT@/$(blk_root "$1")/g" "$D/sidebar-block.qml"
+}
+blk_new() {    # FILE: its text with our current block right after the root id line (an older one of ours taken out)
+    blk_out "$1" | awk -v bf="$D/sidebar-block.qml" -v re="$SB_ANCHOR" -v id="$(blk_root "$1")" \
+        '{ print } !done && $0 ~ re { while ((getline l < bf) > 0) { gsub(/@ROOT@/, id, l); print l }; close(bf); done = 1 }'
 }
 blk_is_current() {   # FILE: our block is there and is the current version
-    blk_has "$1" || return 1
-    blk_expected "$1" "$T/nacu03-sb.exp" || { rm -f "$T/nacu03-sb.exp"; return 1; }
-    blk_current "$1" "$T/nacu03-sb.cur"
-    cmp -s "$T/nacu03-sb.cur" "$T/nacu03-sb.exp"; r=$?
-    rm -f "$T/nacu03-sb.cur" "$T/nacu03-sb.exp"
-    return $r
-}
-rewrite_if_changed() {   # FILE NEWFILE MOUNT(root|mmc) MESSAGE
-    if [ -s "$2" ] && ! cmp -s "$1" "$2"; then
-        if [ "$3" = mmc ]; then mmc_rw; else root_rw; fi
-        cat "$2" > "$1" && say "$4"
-    fi
-    rm -f "$2"
+    blk_has "$1" && [ "$(blk_in "$1" | md5sum)" = "$(blk_ours "$1" | md5sum)" ]
 }
 
 whd_full() { awk '/^\[/ {s = $0; sub(/\r$/, "", s)} s == "[WHD]" && /^FULLSCREEN=/ {l = $0; sub(/\r$/, "", l); print l; exit}' "$1" 2>/dev/null; }
 
 # ---- --status ------------------------------------------------------------------------
 if [ "$1" = "--status" ]; then
-    echo "$ID status (version 3.11):"
+    echo "$ID status (version 3.15):"
     echo "  switches: AA_CFG=$AA_CFG PATCH_AAP=$PATCH_AAP PATCH_HMI=$PATCH_HMI SIDEBARS=$SIDEBARS CARPLAY_FULLSCREEN=$CARPLAY_FULLSCREEN (DISABLED: $DIS)"
     if [ ! -f "$CFG" ]; then c=none; elif grep -q '^nacu=' "$CFG"; then c="ours"; else c="foreign (not from NAC UNCHAINED)"; fi
     echo "  /home/root/cfg: $c"
@@ -298,114 +313,119 @@ if [ "$1" = "--status" ]; then
 fi
 
 # ---- 0. leftovers of version 2 and of the first version 3 (line by line) ---------------
-if [ "$(whd_full "$AREAS")" = "FULLSCREEN=@Rect(0 0 1920 720)" ]; then
+areas_stock() {
     awk '/^\[/ {s = $0; sub(/\r$/, "", s)}
          { l = $0; cr = ""; if (sub(/\r$/, "", l)) cr = "\r" }
          s == "[WHD]" && l == "FULLSCREEN=@Rect(0 0 1920 720)" { print "FULLSCREEN=@Rect(320 0 1280 720)" cr; next }
-         { print }' "$AREAS" > "$T/nacu03-areas.new"
-    if [ "$(whd_full "$T/nacu03-areas.new")" = "FULLSCREEN=@Rect(320 0 1280 720)" ]; then
-        rewrite_if_changed "$AREAS" "$T/nacu03-areas.new" root "version 2 leftover: [WHD] FULLSCREEN back to 320 0 1280 720 in $AREAS"
-    else
-        rm -f "$T/nacu03-areas.new"
-    fi
+         { print }' "$AREAS"
+}
+v2_out() {
+    awk -v a="$V2_L1" '{ L[NR] = $0 }
+        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+1] == "    x: 0" && L[i+2] == "    width: ScreenInfo.width") { i += 3; continue }; print L[i]; i++ } }' "$1"
+}
+v3d_out() {
+    awk -v a="$V3D_L1" '{ L[NR] = $0 }
+        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+6] == "    Timer {" && L[i+19] == "    }") { i += 20; continue }; print L[i]; i++ } }' "$1"
+}
+if [ "$(whd_full "$AREAS")" = "FULLSCREEN=@Rect(0 0 1920 720)" ]; then
+    leftover "$AREAS" root "version 2 leftover: [WHD] FULLSCREEN back to 320 0 1280 720 in $AREAS" areas_stock
 fi
 for f in $V2_QML; do
     grep -qF "$V2_L1" "$f" 2>/dev/null || continue
-    awk -v a="$V2_L1" '{ L[NR] = $0 }
-        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+1] == "    x: 0" && L[i+2] == "    width: ScreenInfo.width") { i += 3; continue }; print L[i]; i++ } }' "$f" > "$T/nacu03-v2.new"
-    rewrite_if_changed "$f" "$T/nacu03-v2.new" mmc "version 2 leftover: removed our 3 lines from $f"
+    leftover "$f" mmc "version 2 leftover: removed our 3 lines from $f" v2_out "$f"
 done
 for n in $SB_FILES; do
     f="$SB/$n"
     grep -qF "$V3D_L1" "$f" 2>/dev/null || continue
-    awk -v a="$V3D_L1" '{ L[NR] = $0 }
-        END { i = 1; while (i <= NR) { if (L[i] == a && L[i+6] == "    Timer {" && L[i+19] == "    }") { i += 20; continue }; print L[i]; i++ } }' "$f" > "$T/nacu03-v3d.new"
-    rewrite_if_changed "$f" "$T/nacu03-v3d.new" mmc "early version 3 leftover: removed the old block from $f"
+    leftover "$f" mmc "early version 3 leftover: removed the old block from $f" v3d_out "$f"
 done
 
-# ---- 1. binary patches (first: the rest depends on them) -------------------------------
+# ---- 1. Android Auto: the two programs (first: the rest depends on them) ----------------
 bin_apply "$PATCH_AAP" "$AAP" $AAP_SIZE $AAP_WIN $AAP_ORIG $AAP_NEW "$AAP_SITES"
-bin_apply "$PATCH_HMI" "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW "$HMIL_SITES"
 
-# fail-safe: without the patched service the 1080p picture is cut to an 800x120
-# strip; without x = 0 the 1920 px picture would start at 320 (cut on the right)
-# -> in both cases Android Auto stays stock (no cfg, panels visible)
+# The whole screen or all stock, nothing between - the service, x = 0 and cfg only together:
+# - without the patched service the 1080p picture is cut to an 800x120 strip, and x = 0 is wrong
+#   for the stock picture, 1280 px wide (it would start under the left side panel). So this check
+#   comes before the library. Versions up to 3.12 left the library patched alone (with PATCH_AAP=0;
+#   3.12 also on firmware 44.02.16.52, where it knows the library but not the service) - it is put
+#   back here;
+# - without x = 0 the 1920 px picture would start at 320, its right end off the screen (up to 3.13
+#   PATCH_HMI=0 did that);
+# - without cfg the phone sends the stock picture, and x = 0 is wrong for it again.
 if [ "$AA_CFG" = 1 ] && [ "$(bin_state "$AAP" $AAP_SIZE $AAP_WIN $AAP_ORIG $AAP_NEW)" != patched ]; then
-    fail "conn_AndroidAutoProjection.out is not patched - $CFG left out, Android Auto stays stock"
+    fail "conn_AndroidAutoProjection.out is not patched - x = 0 (libAAutoHMILib) and $CFG left out, Android Auto stays stock"
+    AA_CFG=0; PATCH_HMI=0; SIDEBARS=0
+fi
+bin_apply "$PATCH_HMI" "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW "$HMIL_SITES"
+if [ "$AA_CFG" = 1 ] && [ "$(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)" != patched ]; then
+    fail "libAAutoHMILib is not patched - $CFG left out, Android Auto stays stock"
     AA_CFG=0; SIDEBARS=0
-fi
-if [ "$WANT_HMI" = 1 ] && [ "$(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)" != patched ]; then
-    if [ "$AA_CFG" = 1 ]; then fail "libAAutoHMILib is not patched - $CFG left out, Android Auto stays stock"; fi
-    AA_CFG=0; SIDEBARS=0
-fi
-if [ "$SIDEBARS" = 1 ] && [ "$(bin_state "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW)" != patched ]; then
-    fail "PATCH_HMI=0: the picture is not at x = 0, so the side panels stay visible"
-    SIDEBARS=0
-fi
-
-# ---- 1b. CarPlay across the whole screen (only with side panels that can hide) ---------
-CP_WANT=0
-if [ "$CARPLAY_FULLSCREEN" = 1 ]; then
-    if [ "$SIDEBARS" = 1 ]; then CP_WANT=1
-    else say "CARPLAY_FULLSCREEN needs the side panels that hide (SIDEBARS) - CarPlay stays stock"; fi
-fi
-cp_apply_all "$CP_WANT"
-if [ "$CP_WANT" = 1 ] && [ "$(cp_state)" = patched ]; then
-    if [ ! -f "$CPMARK" ]; then
-        root_rw; echo "the CarPlay part of 03 is applied: the watcher follows CarPlay too" > "$CPMARK"
-        RESTART_W=1; say "the watcher follows CarPlay too"
-    fi
-elif [ -e "$CPMARK" ]; then
-    root_rw; rm -f "$CPMARK"; RESTART_W=1; say "the watcher no longer follows CarPlay"
 fi
 
 # ---- 2. /home/root/cfg (this feature's own file; only key=value lines) ----------------
-if [ "$AA_CFG" = 1 ]; then
-    if ! cmp -s "$D/cfg" "$CFG" 2>/dev/null; then
-        root_rw
-        if [ -f "$CFG" ] && ! grep -q '^nacu=' "$CFG"; then
-            mkdir -p "$BKP"; cp "$CFG" "$BKP/cfg.found-before" 2>/dev/null
+cfg_text() {   # the key=value lines of ./cfg, always with our line nacu= (it tells our file from a foreign one: the undo looks for it)
+    awk '{ gsub(/\r/, "") } /=/ { print } /^nacu=/ { n = 1 } END { if (!n) print "nacu=fullscreen" }' "$D/cfg"
+}
+cfg_put() {    # non-zero = no cfg of ours is there; whatever could not be done is said
+    cfg_text | cmp -s - "$CFG" 2>/dev/null && grep -q '^readFromFile=true$' "$CFG" && return 0
+    cfg_text | grep -q '^readFromFile=true$' || { fail "$D/cfg has no line readFromFile=true - the NAC would not read $CFG"; return 1; }
+    root_rw
+    if [ -f "$CFG" ] && ! grep -q '^nacu=' "$CFG"; then
+        if mkdir -p "$BKP" && cp "$CFG" "$BKP/cfg.found-before" && cmp -s "$CFG" "$BKP/cfg.found-before"; then
             say "a foreign $CFG existed - saved to $BKP/cfg.found-before"
-        fi
-        mkdir -p "$(dirname "$CFG")"
-        tr -d '\r' < "$D/cfg" | grep '=' > "$CFG" && chmod 644 "$CFG"
-        say "installed $CFG"
+        else fail "a foreign $CFG is there and could not be saved to $BKP/cfg.found-before - left as it is"; return 1; fi
     fi
-elif [ -f "$CFG" ] && grep -q '^nacu=' "$CFG"; then
-    root_rw; rm -f "$CFG"; say "removed $CFG"
+    mkdir -p "$(dirname "$CFG")"
+    if txt_put "$CFG" root cfg_text && chmod 644 "$CFG"; then say "installed $CFG"; return 0; fi
+    fail "could not write $CFG"
+    grep -q '^nacu=' "$CFG" 2>/dev/null || return 1
+    say "   the one 03 wrote there before stays in use"
+}
+if [ "$AA_CFG" = 1 ] && ! cfg_put; then
+    say "   without it x = 0 (libAAutoHMILib) is wrong too: Android Auto stays stock"
+    bin_apply 0 "$HMIL" $HMIL_SIZE $HMIL_WIN $HMIL_ORIG $HMIL_NEW "$HMIL_SITES"
+    AA_CFG=0; SIDEBARS=0
+fi
+if [ "$AA_CFG" != 1 ] && [ -f "$CFG" ] && grep -q '^nacu=' "$CFG"; then
+    root_rw
+    if rm -f "$CFG"; then say "removed $CFG"; else fail "could not remove $CFG"; fi
 fi
 
 # ---- 3. side panels: our marked block in each QML file -------------------------------
+CAN_HIDE=1                     # 0 = a side panel, or the watcher, will not do its part (see 5)
 for n in $SB_FILES; do
     f="$SB/$n"
-    [ -f "$f" ] || continue
-    if [ "$SIDEBARS" = 1 ]; then
-        blk_is_current "$f" && continue
-        blk_expected "$f" "$T/nacu03-sb.block" || { rm -f "$T/nacu03-sb.block"; fail "root id not found in $f - unchanged"; continue; }
-        if blk_has "$f"; then
-            # an older version of our block: take out exactly our lines, then insert the current one
-            if blk_remove "$f"; then say "replacing our older block in $f"
-            else fail "could not replace our older block in $f"; rm -f "$T/nacu03-sb.block"; continue; fi
-        else
-            backup "$f" || { rm -f "$T/nacu03-sb.block"; continue; }
-        fi
-        if blk_insert "$f" "$SB_ANCHOR" "$T/nacu03-sb.block"; then say "added our block to $f"
-        else fail "could not add our block to $f - unchanged"; fi
-        rm -f "$T/nacu03-sb.block"
-    elif blk_has "$f"; then
-        if blk_remove "$f"; then say "removed our block from $f"
-        else fail "could not remove our block from $f"; fi
+    [ -f "$f" ] || continue    # at boot /mnt/mmc_ovip may not be mounted yet
+    if [ "$SIDEBARS" = 1 ]; then blk_is_current "$f" && continue
+    else blk_has "$f" || continue; fi
+    if blk_has "$f" && ! blk_whole "$f"; then
+        fail "our block in $f has lost its end mark - the file is left as it is (as 03 first saw it: $BKP/$n)"
+        CAN_HIDE=0; continue
     fi
+    if [ "$SIDEBARS" != 1 ]; then
+        if txt_put "$f" mmc blk_out "$f"; then say "removed our block from $f"
+        else fail "could not remove our block from $f"; fi
+        continue
+    fi
+    [ -n "$(blk_root "$f")" ] || { fail "root id not found in $f - unchanged"; CAN_HIDE=0; continue; }
+    old=no; if blk_has "$f"; then old=yes; else backup "$f" || { CAN_HIDE=0; continue; }; fi
+    if blk_new "$f" | grep -qF "$E_MARK" && txt_put "$f" mmc blk_new "$f"; then
+        [ "$old" = yes ] && say "replacing our older block in $f"
+        say "added our block to $f"
+    else fail "could not add our block to $f - unchanged"; CAN_HIDE=0; fi
 done
 
 # ---- 4. watcher service (this feature's own unit) --------------------------------------
 if [ "$SIDEBARS" = 1 ]; then
     if ! cmp -s "$D/$UNIT" "$UNIT_DST" 2>/dev/null; then
         # a changed unit (an upgrade): the running watcher is the old one - the new one is started below
-        root_rw; cp "$D/$UNIT" "$UNIT_DST" && chmod 644 "$UNIT_DST"; RELOAD=1; RESTART_W=1; say "installed $UNIT_DST"
+        if txt_put "$UNIT_DST" root cat "$D/$UNIT" && chmod 644 "$UNIT_DST"; then RELOAD=1; RESTART_W=1; say "installed $UNIT_DST"
+        else fail "could not write $UNIT_DST - the side panels may not hide"; CAN_HIDE=0; fi
     fi
     if [ ! -L "$UNIT_WANTS" ] && [ ! -e "$UNIT_WANTS" ]; then
-        root_rw; mkdir -p "$(dirname "$UNIT_WANTS")"; ln -s "../$UNIT" "$UNIT_WANTS"; RELOAD=1
+        root_rw; mkdir -p "$(dirname "$UNIT_WANTS")"
+        if ln -s "../$UNIT" "$UNIT_WANTS"; then RELOAD=1
+        else fail "could not link $UNIT_WANTS - the watcher would not start"; CAN_HIDE=0; fi
     fi
     if [ -L "$UNIT_WANTS_OLD" ] || [ -e "$UNIT_WANTS_OLD" ]; then
         root_rw; rm -f "$UNIT_WANTS_OLD"; RELOAD=1; say "the watcher now starts with basic.target (version 3.9)"
@@ -413,11 +433,32 @@ if [ "$SIDEBARS" = 1 ]; then
 else
     if [ -e "$UNIT_DST" ] || [ -L "$UNIT_WANTS" ] || [ -e "$UNIT_WANTS" ] || [ -L "$UNIT_WANTS_OLD" ] || [ -e "$UNIT_WANTS_OLD" ]; then
         systemctl stop "$UNIT" 2>/dev/null
-        root_rw; rm -f "$UNIT_WANTS" "$UNIT_WANTS_OLD" "$UNIT_DST"; RELOAD=1; say "removed $UNIT"
+        root_rw; RELOAD=1
+        if rm -f "$UNIT_WANTS" "$UNIT_WANTS_OLD" "$UNIT_DST"; then say "removed $UNIT"; else fail "could not remove $UNIT"; fi
     fi
     [ -f "$FLAG" ] && echo 0 > "$FLAG"
     rm -f "$MARK"
 fi
+
+# ---- 5. CarPlay across the whole screen (only with side panels that can hide) ----------
+CP_WANT=0
+if [ "$CARPLAY_FULLSCREEN" = 1 ]; then
+    if [ "$SIDEBARS" != 1 ]; then say "CARPLAY_FULLSCREEN needs the side panels that hide (SIDEBARS) - CarPlay stays stock"
+    elif [ "$CAN_HIDE" != 1 ]; then say "a side panel would not hide (the line with !! above) - CarPlay stays stock"
+    else CP_WANT=1; fi
+fi
+cp_apply_all "$CP_WANT"
+if [ "$CP_WANT" = 1 ] && [ "$(cp_state)" = patched ]; then
+    if [ ! -f "$CPMARK" ]; then
+        root_rw; echo "the CarPlay part of 03 is applied: the watcher follows CarPlay too" > "$CPMARK"
+        if [ -f "$CPMARK" ]; then RESTART_W=1; say "the watcher follows CarPlay too"
+        else fail "could not write $CPMARK - the panels would not hide for CarPlay, so it stays stock"; cp_undo; fi
+    fi
+elif [ -e "$CPMARK" ]; then
+    root_rw
+    if rm -f "$CPMARK"; then RESTART_W=1; say "the watcher no longer follows CarPlay"; else fail "could not remove $CPMARK"; fi
+fi
+
 [ "$RELOAD" = 1 ] && systemctl daemon-reload 2>/dev/null
 if [ "$SIDEBARS" = 1 ]; then
     # the watcher reads carplay-on only when it starts: restart it when that changed

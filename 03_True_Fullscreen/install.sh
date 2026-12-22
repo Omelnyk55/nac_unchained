@@ -1,6 +1,6 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 03 True fullscreen - installer (version 3.11)
+# NAC UNCHAINED - 03 True fullscreen - installer (version 3.15)
 # Run as root ON THE NAC, from the copied NAC_UNCHAINED folder:
 #     sh 03_True_Fullscreen/install.sh [--reset] [--no-reboot]
 # Safe to run again; upgrades versions 1 and 2 (their changes are undone) and
@@ -39,7 +39,7 @@ fw_confirm 03 "$ROOT" 03 || exit 1
 
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
-mkdir -p "$FEAT"
+mkdir -p "$FEAT" || die "cannot make $FEAT"
 for f in "$HERE"/payload/*; do
     n=$(basename "$f")
     if [ -f "$FEAT/$n" ] && [ "$RESET" = 0 ]; then
@@ -56,8 +56,11 @@ for f in "$HERE"/payload/*; do
                 say "your $FEAT/cfg has no readFromFile=true - replacing it" ;;
         esac
     fi
-    cp "$f" "$FEAT/$n"
-    sed -i 's/\r$//' "$FEAT/$n"
+    # into a file next to it, then swapped in: half a script must never run at the next boot
+    # (compared: the NAC's sed does not report a write that failed on a full disk)
+    to=${FEAT:?}/$n
+    cp "$f" "$to.new" && sed -i 's/\r$//' "$to.new" && sed 's/\r$//' "$f" | cmp -s - "$to.new" && mv -f "$to.new" "$to" ||
+        { rm -f "$to.new"; die "cannot copy $n (no room in /opt?)"; }
 done
 chmod 755 "$FEAT/feature-apply.sh" "$FEAT/projection-watch.sh"
 rm -f "$FEAT/dlt-filter.txt" "$FEAT/dlt-filter-carplay.txt"     # the watcher of versions up to 3.8 read the DLT log
@@ -77,7 +80,8 @@ sh "$FEAT/feature-apply.sh" --status
 
 if [ "$rc" != 0 ]; then
     say "!! NOT INSTALLED COMPLETELY - see the lines with !! above."
-    say "!! What failed was left stock (unchanged); a reboot does not help it."
+    say "!! What failed was left as it was; a reboot does not help it."
+    say "!! Where it says \"reboot to apply\" above, that change takes effect only after a reboot."
     say "!! Send this whole output. Undo the rest: sh 03_True_Fullscreen/uninstall.sh"
     exit 1
 fi
