@@ -22,7 +22,7 @@ All three photos: Android Auto with Google Maps.
 
 - **Android Auto and CarPlay.** The map from the phone appears on the instrument cluster with both Android Auto and CarPlay.
 - **Factory maneuver cards with Android Auto and CarPlay.** Next to the map, the cluster shows the factory turn-by-turn cards for the next maneuver. With CarPlay this needs the iPhone on a cable: wireless CarPlay (feature 02) shows the map without these cards. Apple Maps and Google Maps give their maneuvers to the car, Waze on CarPlay does not: with Waze there is only the map.
-- **Cluster type.** During installation the feature asks which instrument cluster the car has: CIROCCO or Visteon. This choice sets how the picture fits the cluster. Both have been tested. On Visteon the position of the picture is still being fine-tuned: if you have found settings that look good on yours, please share your `config`.
+- **Cluster type.** During installation the feature asks which instrument cluster the car has: CIROCCO or Visteon. This choice sets how the picture fits the cluster. Both have been tested. If the map or the car marker is not where it should be, see [If the picture is not in the right place](#if-the-picture-is-not-in-the-right-place).
 
 ## Bases: ready-made looks of the picture
 
@@ -30,8 +30,8 @@ A base is a ready-made settings file that sets how the map is laid out on the cl
 
 | Base | Look on the cluster |
 |---|---|
-| `base-cirocco` (the default) | for the CIROCCO cluster; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards stay out of the picture |
-| `base-visteon` | for a Visteon cluster: the picture takes all 480 rows; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards at the top stay in the picture |
+| `base-cirocco` (the default) | for the CIROCCO cluster of 3008, 5008 and 508; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards stay out of the picture |
+| `base-visteon` | for a Visteon cluster, and for a CIROCCO that shows the whole picture (DS7): the picture takes all 480 rows; maneuvers on the cluster's own navigation widget, the apps' own maneuver cards at the top stay in the picture |
 | `base1` | the apps' maneuver card at the top in the middle, under the cluster's "brow" |
 | `base2` | Waze: both cards on the right, one above the other, the car marker in the middle |
 | `base3` | Google Maps: a big card on the right, the car marker on the left; Waze: the maneuver card at the top, the arrival card at the bottom |
@@ -44,7 +44,7 @@ sh 06_AA_Proxy_Cluster_Map/install.sh base=base3
 
 ## Your own layout
 
-The settings live on the NAC in `/opt/nac-unchained/features/06-aa-cluster-map/config`. The main line is `PICTURE`: it tells the phone where on the cluster it must not put its cards and how large to draw everything.
+The settings live on the NAC in `/opt/nac-unchained/features/06-aa-cluster-map/config`. For Android Auto the main line is `PICTURE`: it tells the phone where on the cluster it must not put its cards and how large to draw everything. CarPlay has a line of its own, `CARPLAY_PICTURE` (next section).
 
 - `inset_top`, `inset_bottom`, `inset_left`, `inset_right` — margins the apps keep their cards and the car marker out of (the cluster's brow, the dials).
 - `density` — the size of everything the app draws: a larger number means larger text and icons and less map.
@@ -69,5 +69,32 @@ After a change to `PICTURE`, unplug the phone and plug it in again: the phone re
 sh /opt/nac-unchained/features/06-aa-cluster-map/feature-apply.sh
 ```
 A line with an unknown word or a number out of range is refused as a whole, and the phone then draws its full picture.
+
+## If the picture is not in the right place
+
+Find what you see in the table and change only that. The lines go into the `config` described above.
+
+| What you see | What to change |
+|---|---|
+| The map fills only the upper part of its area | Install with `base=visteon`. Some CIROCCO clusters need it too (confirmed on a DS7). |
+| Android Auto: the car marker or the arrival card is too low or hidden | `inset_bottom` in the `PICTURE` line. A larger number moves them up. |
+| CarPlay: the car marker is too low or hidden | The `CARPLAY_PICTURE` line. `PICTURE` does nothing with CarPlay. |
+| Visteon: the cluster draws a second arrow over the map | No setting of 06 removes it, see below. |
+
+These numbers worked in owners' cars:
+
+```
+# Android Auto. 508: inset_bottom=60 with Google Maps, 100 with Waze. Corsa F: 80.
+PICTURE="inset_top=0 inset_bottom=60 inset_left=162 inset_right=162 density=130 theme=2"
+
+# CarPlay. Visteon, two cars:
+CARPLAY_PICTURE="w=800 h=480 pw=155 ph=87 sx=160 sy=60 sw=480 sh=360"
+```
+
+**CarPlay.** `sx`, `sy`, `sw` and `sh` are the left edge, the top edge, the width and the height of the area where the iPhone keeps the car marker, inside its 800x480 picture. A smaller `sh` moves the marker up. After a change run `feature-apply.sh` and reboot, as described above. For a 508 there are no confirmed numbers yet: start with the same line and, if the marker is still too low, try `sh=320`.
+
+**The second arrow on Visteon.** To remove it, you need to telecode your instrument cluster.
+
+If you have found numbers that look better, please share your `config` and the model of your car.
 
 06 replaces the older [04 — Cluster Nav From Phone](../04_Cluster_Nav_From_Phone). The two are never installed together.
