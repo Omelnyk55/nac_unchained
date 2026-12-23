@@ -1,0 +1,11 @@
+# NAC UNCHAINED - 10 Misc stuff - switches (version 1)
+# 1 = apply, 0 = undo. Everything is off by default. After a change run
+#     sh /opt/nac-unchained/features/10-misc-stuff/feature-apply.sh
+# and reboot the NAC.
+CONFIG_VERSION=1
+
+# Android Auto: track text on an older (pre-facelift) instrument cluster that
+# shows only the cover. The source is then called "USB" there.
+# Leave it at 0 when your cluster already shows "Android Auto" with the text:
+# there it would only spoil the label.
+AA_TRACK_TEXT=0
