@@ -1,69 +1,104 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 10 Misc stuff - check-clean.sh (version 1)
+# NAC UNCHAINED - 10 Misc Stuff - check-clean.sh (version 2, 23.12.2026)
 # READ-ONLY: does feature 10 leave anything on this NAC? Run as root after
 # uninstall.sh and a reboot (or any time - it only reports):
 #     sh 10_Misc_Stuff/check-clean.sh
-# - the file 10 changes and gives back: /usr/bin/ExportProtocol (md5 against the
-#   44.07.33.32 dump), its mode and owner against the emergency copy;
-# - the feature folder, half-written copies;
-# - running now: does ExportProtocol still run with a file replaced since it started;
+# - the four places in /usr/bin/ExportController, /usr/bin/ExportProtocol and
+#   /usr/lib/libiap.so: the stock bytes there (asked from this folder's own
+#   payload/feature-apply.sh --status); the three files against the emergency
+#   copies: the same bytes, mode, owner and time;
+# - the feature folder; any file with our names in /bin /sbin /lib /usr /etc
+#   /opt /var /home/root;
 # - kept by design (like the backups of every NAC UNCHAINED feature): the
-#   emergency copy in /opt/nac-unchained/backup/10-misc-stuff.
-# Lines: OK / LEFT (a trace of 10) / KEPT (by design) / INFO.
-# Report: nacu-check10-<time>.txt next to this script. Exit code: 0 = no trace.
+#   emergency copies in /opt/nac-unchained/backup/10-misc-stuff.
+# Lines: OK / LEFT (a trace of 10) / KEPT (by design) / INFO. Exit code 0: no trace.
+# Report: nacu-check10-<time>.txt next to this script.
 # NACU_ROOT / NACU_TMP are only for tests on a PC (empty on the NAC).
 # ============================================================================
 R=${NACU_ROOT:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
+PKG=$(cd "$HERE/.." && pwd)        # the copied NAC_UNCHAINED folder (installers, tools - not on the NAC "for good")
 OUT=${NACU_TMP:-/tmp}/nacu-check10-$(date +%Y%m%d-%H%M%S).txt
-ID=10-misc-stuff
-FEAT=$R/opt/nac-unchained/features/$ID
-BKP=$R/opt/nac-unchained/backup/$ID
-EXPR=$R/usr/bin/ExportProtocol
-EXPR_STOCK=30394b984350c23e04e26fe40846b4d1
-EXPR_OURS=b9eb6f24343f5f2e233d6afe5c434997
+BASE=$R/opt/nac-unchained
+FEAT=$BASE/features/10-misc-stuff
+BKP=$BASE/backup/10-misc-stuff
+FILES="/usr/bin/ExportController /usr/bin/ExportProtocol /usr/lib/libiap.so"
 LEFT=0
 ok()   { echo "  OK    $*"; }
 left() { echo "  LEFT  $*"; LEFT=$((LEFT + 1)); }
 kept() { echo "  KEPT  $*"; }
 info() { echo "  INFO  $*"; }
-md5()  { md5sum "$1" 2>/dev/null | cut -c1-32; }
-perm() { ls -ln "$1" 2>/dev/null | awk '{print $1, $3, $4}'; }
+lsl() { ls -ld "$1" 2>/dev/null | awk '{ print $1, $3, $4 }'; }       # permissions, owner, group (the NAC has no stat)
+lst() { ls -ld "$1" 2>/dev/null | awk '{ print $6, $7, $8 }'; }       # date
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
+[ -f "$HERE/payload/feature-apply.sh" ] || { echo "payload/feature-apply.sh not found next to check-clean.sh - copy the whole NAC_UNCHAINED folder"; exit 1; }
 {
 echo "NAC UNCHAINED / 10 - traces of feature 10 on this NAC, $(date '+%Y-%m-%d %H:%M:%S') (read-only)"
 echo "== files"
-case "$(md5 "$EXPR")" in
-    "$EXPR_STOCK") ok "$EXPR = stock 44.07.33.32" ;;
-    "$EXPR_OURS") left "$EXPR has our byte (AA_TRACK_TEXT)" ;;
-    "") info "$EXPR not found" ;;
-    *) info "$EXPR differs from the 44.07.33.32 dump, and not by our byte alone" ;;
-esac
-if [ -f "$BKP/ExportProtocol" ]; then
-    if [ "$(perm "$EXPR")" = "$(perm "$BKP/ExportProtocol")" ]; then ok "$EXPR: mode and owner as in the emergency copy"
-    else left "$EXPR: mode or owner ($(perm "$EXPR")) not as in the emergency copy ($(perm "$BKP/ExportProtocol"))"; fi
-fi
-if [ -e "$EXPR.nacu10-tmp" ]; then left "$EXPR.nacu10-tmp (a half-written copy)"; else ok "no half-written copy next to it"; fi
-if [ -e "$FEAT" ]; then left "$FEAT is still there (the feature folder)"; else ok "$FEAT absent (the feature folder)"; fi
-if [ -d "$BKP" ]; then kept "$BKP: $(ls "$BKP" | tr '\n' ' ')"; else ok "$BKP absent (nothing was ever patched)"; fi
-
-echo "== running now"
-if [ -n "$R" ]; then info "a test on a PC - not checked"
-else
-    p=$(pidof ExportProtocol 2>/dev/null | cut -d' ' -f1)
-    if [ -z "$p" ]; then info "ExportProtocol does not run now"
+sed 's/\r$//' "$HERE/payload/feature-apply.sh" > "$OUT.fa"; n=0
+while read -r w s t; do
+    case "$s" in
+        *:) n=$((n + 1))
+            case "$t" in
+                "off (the stock byte)"*) ok "$s the stock byte -${t##* -}" ;;
+                "on (our byte)"*) left "$s still our byte -${t##* -}" ;;
+                *) info "$s $t (another firmware, or someone else's change)" ;;
+            esac ;;
+    esac
+done <<EOF
+$(sh "$OUT.fa" --status | grep '^10-misc-stuff:   ')
+EOF
+rm -f "$OUT.fa"
+[ "$n" = 4 ] || left "payload/feature-apply.sh told the state of $n of the 4 places - copy the whole NAC_UNCHAINED folder and run this again"
+for f in $FILES; do
+    b=$BKP/${f##*/}
+    [ -f "$b" ] || { info "$f: no emergency copy to compare with ($(lsl "$R$f"))"; continue; }
+    if cmp -s "$b" "$R$f"; then
+        ok "$f: byte for byte as before the first change"
+        a=$(lsl "$R$f"); c=$(lsl "$b")
+        if [ "$a" = "$c" ]; then ok "$f mode and owner as before the first change: $a"
+        else left "$f mode and owner: $a - before the first change: $c (the emergency copy)"; fi
+        a=$(lst "$R$f"); c=$(lst "$b")
+        if [ "$a" = "$c" ]; then ok "$f time as before the first change: $a"
+        else info "$f time: $a, before the first change: $c - only the file date"; fi
     else
-        case "$(readlink "/proc/$p/exe" 2>/dev/null)" in
-            *"(deleted)"*) left "ExportProtocol (pid $p) runs with the file as it was before our last change - gone after a reboot" ;;
-            *) ok "ExportProtocol (pid $p) runs with the file above" ;;
-        esac
+        info "$f differs from the emergency copy $b (the lines above say whether a byte of ours is there)"
     fi
+done
+if [ -e "$FEAT" ] || [ -L "$FEAT" ]; then left "$FEAT is still there (the feature folder)"; else ok "$FEAT absent (the feature folder)"; fi
+if [ -d "$BKP" ]; then
+    for n in $(ls -A "$BKP"); do
+        case " $FILES " in
+            *"/$n "*) kept "$BKP/$n - emergency copy (backups of every NAC UNCHAINED feature stay by design; harmless)" ;;
+            *) left "$BKP has more than the emergency copies: $n" ;;
+        esac
+    done
+else
+    ok "$BKP absent"
+fi
+# (not the copied NAC_UNCHAINED folder this script runs from - it may lie in /var)
+found=$(for d in bin sbin lib usr etc opt var home/root; do [ -d "$R/$d" ] && find "$R/$d" 2>/dev/null; done | grep -v "^$PKG/" |
+        grep -E 'nacu10|10-misc-stuff|nacu-check10' | grep -v -e "^$BKP" -e "^$FEAT")       # those two: above
+if [ -z "$found" ]; then
+    ok "no other file with our names in /bin /sbin /lib /usr /etc /opt /var /home/root"
+else
+    for f in $found; do left "a file with our name: $f"; done
+fi
+
+echo "== other NAC UNCHAINED features"
+f=$(ls "$BASE/features" 2>/dev/null | tr '\n' ' ')
+if [ -n "$f" ]; then
+    info "installed: $f- the shared framework (/opt/nac-unchained, nac-unchained.service) stays for them"
+elif [ -e "$R/etc/systemd/system/nac-unchained.service" ] || [ -e "$BASE/boot-apply.sh" ]; then
+    left "no feature installed, but the shared framework is still there"
+else
+    ok "no feature installed and no framework"
 fi
 
 echo
-if [ "$LEFT" = 0 ]; then echo "RESULT: no trace of feature 10 (KEPT lines are by design)"
+if [ "$LEFT" = 0 ]; then echo "RESULT: no trace of feature 10 (only its emergency copies, kept by design)"
 else echo "RESULT: $LEFT trace(s) of feature 10 - see the LEFT lines"; fi
 } > "$OUT" 2>&1
 cat "$OUT"
@@ -72,4 +107,4 @@ if cp "$OUT" "$HERE/" 2>/dev/null; then
 else
     echo "[NAC UNCHAINED/10] report stays in $OUT"
 fi
-grep -q '^RESULT: no trace' "$OUT"
+[ "$LEFT" = 0 ]
