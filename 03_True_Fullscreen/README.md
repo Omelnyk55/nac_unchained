@@ -10,7 +10,7 @@ Android Auto and CarPlay across the whole 1920×720 screen, no side panels. Inst
 
 ## Settings
 
-Three switches for special cases are in `/opt/nac-unchained/features/03-fullscreen/config` on the NAC. All are off by default. Turn one on only if you have the problem it is for.
+Four switches for special cases are in `/opt/nac-unchained/features/03-fullscreen/config` on the NAC. All are off by default. Turn one on only if you have the problem it is for.
 
 Release v1.6 does not have them yet. If your `config` has no such lines, install the current 03 from this repository: your settings are kept.
 
@@ -19,6 +19,7 @@ Release v1.6 does not have them yet. If your `config` has no such lines, install
 | Android Auto reacts to touches seconds late, while the NAC's own screens are quick (seen with some Xiaomi phones) | `AA_LOW_RES=1` | the phone sends 1280×720 instead of 1920×1080, and the NAC enlarges it |
 | CarPlay reacts to touches late or stutters, while the NAC's own screens are quick | `CARPLAY_LOW_RES=1` | the iPhone draws 1280×480 instead of 1920×720, and the NAC enlarges it |
 | CarPlay stands 8 pixels too far to the right: a dark strip on the left, the right edge cut off (seen on a Peugeot 508 SW) | `CARPLAY_WIDTH=1912` | the CarPlay picture becomes 8 pixels narrower and fits |
+| CarPlay: purple or green blocks over the moving map (seen with Waze), or the picture stands still for 2–3 seconds and comes back broken | `CARPLAY_BWB_OFF=1` | CarPlay's video decoder works without BWB, a block of the NAC's video chip that can hang on some video |
 
 After a change, run this and reboot:
 
@@ -30,4 +31,5 @@ sh /opt/nac-unchained/features/03-fullscreen/feature-apply.sh
 - **`AA_LOW_RES=1` and feature 04:** do not combine them. The map that 04 puts on the cluster becomes small, with black bars. Feature 06 is not affected.
 - **`CARPLAY_WIDTH=1912` on a normal screen:** a strip of 8 pixels on the right shows the NAC's own screen. Put `1920` back.
 - **Do CarPlay frames really come late?** Run `dlt-receive -a 127.0.0.1 | grep Late` and scroll CarPlay for a minute. Every `Late frame` line is a frame that came too late. Compare `CARPLAY_LOW_RES=0` with `1`.
-- **Going back to v1.6 or older:** first set both `LOW_RES` switches to `0` and `CARPLAY_WIDTH` to `1920` and run the command above, or remove 03 with its current `uninstall.sh`. Older versions cannot undo these three changes.
+- **`CARPLAY_BWB_OFF=1` may help, but this is not proven yet** ([issue 21](https://github.com/Omelnyk55/nac_unchained/issues/21)). It costs little: on our bench each picture takes the decoder 8.7 ms instead of 7.7, and there are 33 ms for each. Android Auto is not affected. Please tell us how it went, whether the blocks are gone or not: after the drive, before you switch the car off, run `cat /tmp/nacu03-cpvpu.log` and send the output to the issue. A line with `RESET` means that the chip hung.
+- **Going back to v1.6 or older:** first set both `LOW_RES` switches and `CARPLAY_BWB_OFF` to `0` and `CARPLAY_WIDTH` to `1920`, and run the command above, or remove 03 with its current `uninstall.sh`. Older versions cannot undo these changes.
