@@ -47,7 +47,16 @@ copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature 
 }
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
-[ -f "$HERE/payload/feature-apply.sh" ] && [ -f "$HERE/payload/dlt-levels.sh" ] && [ -f "$HERE/payload/bin/top" ] ||
+# bin/ and payload/ of this folder may be packed into pack.bin (a file an owner may change or replace lies next to
+# it): then they are opened into a folder in the RAM, which goes when this script ends (_framework/open.sh), and $SRC is
+# that folder. Without pack.bin $SRC is this folder itself
+SRC=$HERE
+if [ -f "$HERE/pack.bin" ]; then
+    [ -f "$ROOT/_framework/open.sh" ] || die "_framework/open.sh not found - copy the whole NAC_UNCHAINED folder"
+    . "$ROOT/_framework/open.sh"
+    nacu_open "$HERE" || die "$NACU_OPEN_WHY. Nothing installed."
+fi
+[ -f "$SRC/payload/feature-apply.sh" ] && [ -f "$SRC/payload/dlt-levels.sh" ] && [ -f "$SRC/payload/bin/top" ] ||
     die "payload/ (with dlt-levels.sh and bin/top) not found next to install.sh"
 [ -f "$ROOT/_framework/install-framework.sh" ] || die "_framework/ not found - copy the whole NAC_UNCHAINED folder"
 
@@ -60,7 +69,7 @@ fw_confirm 07 "$ROOT" 07 || exit 1
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
 mkdir -p "$FEAT/bin" || die "cannot make $FEAT"
-for f in "$HERE"/payload/*; do
+for f in "$SRC"/payload/*; do
     [ -f "$f" ] || continue                  # bin/ is copied below
     n=$(basename "$f")
     if [ "$n" = config ] && [ -f "$FEAT/config" ] && [ "$RESET" = 0 ]; then
@@ -71,7 +80,7 @@ for f in "$HERE"/payload/*; do
     fi
     copy_in "$f" "$n"
 done
-copy_in "$HERE/payload/bin/top" bin/top
+copy_in "$SRC/payload/bin/top" bin/top
 # CeaService (user secOVIPuser) must be able to run bin/top
 chmod 755 "$FEAT" "$FEAT/bin" "$FEAT/bin/top" "$FEAT/feature-apply.sh" "$FEAT/dlt-levels.sh"
 rm -f "$FEAT/DISABLED"

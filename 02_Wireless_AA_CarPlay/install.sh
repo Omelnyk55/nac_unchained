@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto - installer (version 3, 22.12: every
+# NAC UNCHAINED - 02 Wireless Android Auto - installer (version 4, 25.12: also
+# nacu02-bus, which ends the stops of the Wi-Fi chip's bus; version 3, 22.12: every
 # file is copied whole or not at all, compared; version 2, 22.11: an
 # update over a running 02 puts new files in place and restarts the watcher;
 # version 1, 21.11)
@@ -56,15 +57,25 @@ copy_in() {     # copy_in FILE NAME: FILE of the package -> NAME of the feature 
 }
 copy_bin() {    # copy_bin NAME: a program or a library of bin/ -> the feature folder: whole or not at all
     cb_to=${FEAT:?}/$1
-    cp "$HERE/bin/$1" "$cb_to.new" && cmp -s "$HERE/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
+    cp "$SRC/bin/$1" "$cb_to.new" && cmp -s "$SRC/bin/$1" "$cb_to.new" && mv -f "$cb_to.new" "$cb_to" ||
         { rm -f "$cb_to.new"; die "cannot copy $1 (no room in /opt?)"; }
 }
 
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || die "run as root"
-[ -f "$HERE/payload/feature-apply.sh" ] && [ -f "$HERE/payload/wireless-aa-run.sh" ] || die "payload/ not found next to install.sh"
-[ -f "$HERE/bin/libnacu02wl.so" ] || die "bin/libnacu02wl.so missing"
-[ -f "$HERE/bin/libnacu02cpw.so" ] && [ -f "$HERE/bin/libnacu02dipo.so" ] || die "bin/libnacu02cpw.so or bin/libnacu02dipo.so missing (wireless CarPlay)"
-[ -f "$HERE/payload/wireless-cp-run.sh" ] && [ -f "$HERE/payload/nacu-wireless-cp.service" ] || die "payload/wireless-cp-run.sh or payload/nacu-wireless-cp.service missing"
+# bin/ and payload/ of this folder may be packed into pack.bin (a file an owner may change or replace lies next to
+# it): then they are opened into a folder in the RAM, which goes when this script ends (_framework/open.sh), and $SRC is
+# that folder. Without pack.bin $SRC is this folder itself
+SRC=$HERE
+if [ -f "$HERE/pack.bin" ]; then
+    [ -f "$ROOT/_framework/open.sh" ] || die "_framework/open.sh not found - copy the whole NAC_UNCHAINED folder"
+    . "$ROOT/_framework/open.sh"
+    nacu_open "$HERE" || die "$NACU_OPEN_WHY. Nothing installed."
+fi
+[ -f "$SRC/payload/feature-apply.sh" ] && [ -f "$SRC/payload/wireless-aa-run.sh" ] || die "payload/ not found next to install.sh"
+[ -f "$SRC/bin/libnacu02wl.so" ] || die "bin/libnacu02wl.so missing"
+[ -f "$SRC/bin/libnacu02cpw.so" ] && [ -f "$SRC/bin/libnacu02dipo.so" ] || die "bin/libnacu02cpw.so or bin/libnacu02dipo.so missing (wireless CarPlay)"
+[ -f "$SRC/payload/wireless-cp-run.sh" ] && [ -f "$SRC/payload/nacu-wireless-cp.service" ] || die "payload/wireless-cp-run.sh or payload/nacu-wireless-cp.service missing"
+[ -f "$SRC/bin/nacu02-bus" ] && [ -f "$SRC/payload/nacu-wireless-bus.service" ] || die "bin/nacu02-bus or payload/nacu-wireless-bus.service missing"
 [ -f "$ROOT/_framework/install-framework.sh" ] && [ -f "$ROOT/_framework/preload-sync.sh" ] ||
     die "_framework/ (with preload-sync.sh) not found - copy the whole NAC_UNCHAINED folder"
 [ -f "$R/usr/bin/conn_AndroidAutoProjection.out" ] && [ -f "$R/etc/systemd/system/oip-pi-androidauto.service" ] ||
@@ -85,7 +96,7 @@ fw_confirm 02 "$ROOT" 02 || exit 1
 sh "$ROOT/_framework/install-framework.sh" || die "framework install failed"
 
 mkdir -p "$FEAT" || die "cannot make $FEAT"
-for f in "$HERE"/payload/*; do
+for f in "$SRC"/payload/*; do
     n=$(basename "$f")
     if [ "$n" = config ] && [ -f "$FEAT/config" ] && [ "$RESET" = 0 ]; then
         if grep -q '^CONFIG_VERSION=1' "$FEAT/config"; then
@@ -101,9 +112,10 @@ copy_bin libnacu02wl.so
 for n in libnacu02cpw.so libnacu02dipo.so; do     # wireless CarPlay: the media service and the CarPlay service load them
     copy_bin "$n"
 done
+copy_bin nacu02-bus                               # the Wi-Fi chip's bus: a program of its own
 # the Android Auto service must read and map the transport
 chmod 755 "$FEAT" "$FEAT/feature-apply.sh" "$FEAT/wireless-aa-run.sh" "$FEAT/libnacu02wl.so" \
-    "$FEAT/wireless-cp-run.sh" "$FEAT/libnacu02cpw.so" "$FEAT/libnacu02dipo.so"
+    "$FEAT/wireless-cp-run.sh" "$FEAT/libnacu02cpw.so" "$FEAT/libnacu02dipo.so" "$FEAT/nacu02-bus"
 rm -f "$FEAT/DISABLED"
 say "feature files copied to $FEAT"
 
@@ -124,6 +136,9 @@ if [ "$rc" = 0 ] && [ "$(systemctl is-active nacu-wireless-aa.service 2>/dev/nul
 fi
 if [ "$rc" = 0 ] && [ "$(systemctl is-active nacu-wireless-cp.service 2>/dev/null)" = active ]; then
     systemctl restart nacu-wireless-cp.service && say "the running CarPlay watcher was restarted with the new version"
+fi
+if [ "$rc" = 0 ] && [ "$(systemctl is-active nacu-wireless-bus.service 2>/dev/null)" = active ]; then
+    systemctl restart nacu-wireless-bus.service && say "the running nacu02-bus was restarted with the new version"
 fi
 sh "$FEAT/feature-apply.sh" --status
 
