@@ -1,0 +1,6 @@
+# NAC UNCHAINED - what install-all.sh / uninstall-all.sh would show for this feature.
+# NAME = its name, INFO = one line, ALT = a feature it must not be installed with
+# (none), FIRMWARE = versions it was made for.
+NAME=Screen Centering
+INFO=re-centers the whole picture (fixes a few-px scanout offset) on all screens
+FIRMWARE=44.07.33.32
