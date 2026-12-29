@@ -27,7 +27,7 @@ All three photos: Android Auto with Google Maps.
 - **Android Auto and CarPlay.** The map from the phone appears on the instrument cluster with both Android Auto and CarPlay.
 - **Every map in the size of your cluster.** Cars have different room for the maps. The installer reads the sizes from the NAC, so you do not have to look for them.
 - **Ready-made settings for six cars.** The installer shows the list, see [Settings for your car](#settings-for-your-car).
-- **Factory maneuver cards with Android Auto and CarPlay.** Next to the map, the cluster shows the factory turn-by-turn cards for the next maneuver. With CarPlay this needs the iPhone on a cable: wireless CarPlay (feature 02) shows the map without these cards. Apple Maps and Google Maps give their maneuvers to the car, Waze on CarPlay does not: with Waze there is only the map.
+- **Factory maneuver cards with Android Auto and CarPlay.** Next to the map, the cluster shows the factory turn-by-turn cards for the next maneuver. With wireless CarPlay this needs feature [02](../02_Wireless_AA_CarPlay/README.md) from the same release. Apple Maps and Google Maps give their maneuvers to the car, Waze on CarPlay does not: with Waze there is only the map. Google Maps on an iPhone often gives no distance at the start of a route, and then there is no card. An iPhone sends the map alone, without an arrival card on it: its arrival time is on the factory cards.
 - **Phone calls with CarPlay.** With the iPhone on a cable, the maneuvers, the track title and the cover keep updating during a phone call. In releases v1.5 and v1.6 they could freeze a few seconds into the call ([issue 66](https://github.com/Omelnyk55/nac_unchained/issues/66)).
 
 ## Settings for your car
@@ -188,7 +188,7 @@ These are the common settings. In the bases for the six cars the cuts are switch
 - It switches by itself: at once with the first maneuver, and 3 seconds after the end of the route.
 - With two cuts of the same size the map slides smoothly from one to the other.
 - The pop-up map has no such line: its window comes up only with a route.
-- The NAC learns about the route from the maneuvers, so they must be on: `TURNS=17` or `15`, `CARPLAY_TURNS=1` (the default). Android Auto tells them with Google Maps and Waze. An iPhone tells them only on a cable: Apple Maps always, Google Maps mostly, Waze never. Where there are no maneuvers, the first cut is used all the time.
+- The NAC learns about the route from the maneuvers, so they must be on: `TURNS=17` or `15`, `CARPLAY_TURNS=1` (the default). Android Auto tells them with Google Maps and Waze. An iPhone tells them on a cable, and without a cable if feature 02 from the same release is installed: Apple Maps always, Google Maps not always at the start of a route, Waze never. Where there are no maneuvers, the first cut is used all the time.
 
 ### Step 3: numbers in `SIZE_…`
 
@@ -226,7 +226,7 @@ The rest of the `config`. Most cars need no change here. After a change run `fea
 |---|---|---|
 | `CARPLAY` | `1` | the map from an iPhone. `0`: no such map. The maneuvers from an iPhone have their own line, `CARPLAY_TURNS` |
 | `TURNS` | `17` | the maneuvers from Android Auto. `17`: the arrow, the distance and the road, with Google Maps also the lanes and the arrival time. `15`: only the arrow, the distance and the road. `0`: none |
-| `CARPLAY_TURNS` | `1` | the maneuvers from an iPhone on a cable. `0`: none |
+| `CARPLAY_TURNS` | `1` | the maneuvers from an iPhone. In wireless CarPlay they also need feature 02 from the same release, with its `CP_TRACK=1` (the default). `0`: none |
 | `HIDE_UNMAPPED` | `1` | hides the words "Area not mapped" while the phone's map is on the cluster. `0`: they stay |
 | `ONLY_OFF_SCREEN` | `0` | `0`: the map is on the cluster all the time. `1`: only while Android Auto is not on the main screen. This is for Android Auto alone: with an iPhone leave `0`, or its map may not appear at all |
 

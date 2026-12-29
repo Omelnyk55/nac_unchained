@@ -78,5 +78,10 @@ say "the frame rate is stock again; the fast touch, Android Auto at 60 and the C
 printf "[NAC UNCHAINED/05] Reboot the NAC now? [y/N] "
 read -r a
 # over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
-case "$a" in [yY]*) say "rebooting..."; sync; reboot ;; esac
+# the NAC's reboot finds D-Bus only through this variable, and a shell that did not read /etc/profile has none
+case "$a" in
+    [yY]*) say "rebooting..."; sync
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket reboot ||
+            say "!! the NAC did not take the reboot. By hand: sync; systemctl --force reboot" ;;
+esac
 exit 0

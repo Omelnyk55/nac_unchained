@@ -29,6 +29,16 @@ You do not have to uninstall anything first, and your settings are kept. If you 
 
 ## What's new
 
+- **v2.1**
+  - **02, wireless CarPlay:**
+    - **The NAC shows the song:** title, artist, album and cover on its Music screen, as with a cable. With 10 they are on the instrument cluster too ([issue 88](https://github.com/Omelnyk55/nac_unchained/issues/88)). Two new switches, both on by default: `CP_TRACK` and `CP_TRACK_COVER`. More: [Settings of 02](02_Wireless_AA_CarPlay/README.md#settings).
+    - After a crash of the Wi-Fi chip, 02 stopped watching the Wi-Fi for 10 minutes, and the 10 second freezes were back ([issue 97](https://github.com/Omelnyk55/nac_unchained/issues/97)). Fixed.
+    - 02 no longer cuts off a write to the Wi-Fi chip that is only slow. That could crash the chip.
+  - **02 and 06, maneuvers in wireless CarPlay:** the instrument cluster shows them without a cable too. Apple Maps always, Google Maps not always at the start of a route, Waze never: it is the same with a cable. Install both 02 and 06 from this release.
+  - **06:** `feature-apply.sh --status` now also tells whether CarPlay maneuvers come without a cable, and if not, why.
+  - **10, the "Navi" key opens the phone:** while Android Auto or CarPlay is running, a short press opens it as you left it. Hold the key for 2 seconds to open the built-in navigation. Without a phone the key works as before. New switch `NAVI_KEY`: `2` (default) is the phone as you left it, `1` its map, `0` the key as from the factory. More: [The "Navi" key](10_Misc_Stuff/README.md#the-navi-key).
+  - **Installing and removing:** on some NACs, `y` to "Reboot the NAC now?" only gave `Failed to connect to dbus`, and the NAC did not reboot ([issue 82](https://github.com/Omelnyk55/nac_unchained/issues/82), [issue 96](https://github.com/Omelnyk55/nac_unchained/issues/96)). Fixed.
+  - Thanks to [StrAlexey](https://github.com/StrAlexey) for the way to get the song and the cover in wireless CarPlay, and for the logs of the Wi-Fi crashes.
 - **v2.0**
   - **06, the phone's map on the cluster:**
     - **The CarPlay map is drawn about three times faster.** The picture is the same, the NAC's processor has less to do.
@@ -90,15 +100,15 @@ You do not have to uninstall anything first, and your settings are kept. If you 
 | No. | Folder | What it does |
 |---|---|---|
 | 01 | `01_AA_AutoStart` | Android Auto starts by itself when the phone is plugged in, like CarPlay |
-| 02 | `02_Wireless_AA_CarPlay` | Android Auto and CarPlay without a cable, over the NAC's own Wi-Fi hotspot |
+| 02 | `02_Wireless_AA_CarPlay` | Android Auto and CarPlay without a cable, over the NAC's own Wi-Fi hotspot. In CarPlay also the song with its cover, and with 06 the maneuvers |
 | 03 | `03_True_Fullscreen` | Android Auto and CarPlay across the whole 1920×720 screen, no side panels |
 | 04 | `04_Cluster_Nav_From_Phone` | the Android Auto map on the instrument cluster, cut from the main screen. Deprecated for now, because there is a much better alternative: 06 |
-| 05 | `05_Speed_And_Touch` | twice the frame rate, instant touch, Android Auto at 60 frames per second, the CarPlay map can be dragged with a finger |
-| 06 | `06_AA_Proxy_Cluster_Map` | AA and Carplay own navigation picture on the instrument cluster. A killer feature: the most sought-after 'Google Maps on the cluster' |
+| 05 | `05_Speed_And_Touch` | twice the frame rate, instant touch for NAC interface, Android Auto at 60 frames per second, the CarPlay map can be dragged with a finger |
+| 06 | `06_AA_Proxy_Cluster_Map` | First and best! AA and Carplay own navigation picture on the instrument cluster. A killer feature: the most sought-after 'Google Maps on the cluster' |
 | 07 | `07_Debloating` | less CPU load: five engineering diagnostics services do not start |
 | 08 | `08_Rear_Camera_Tweaks` | the rear camera on the whole wide screen, sharper, 25 frames per second. Only for cars with one rear camera (VP1). On a car with two cameras, front and rear (VP2), it does not install and leaves the factory picture as it is |
 | 09 | `09_Themes_Menus` | **Peugeot ONLY!** Themes 3 and 5 swapped; new themes 7 SAPPHIRE and 8 CASHMERE (adapted from DS). To see new themes, first make sure that you telecoded all 8 ambiances! |
-| 10 | `10_Misc_Stuff` | small things, each with its own switch: CarPlay track and cover on the instrument cluster, a cover that changes with the track, Android Auto track text on old clusters, covers that no longer pile up in memory |
+| 10 | `10_Misc_Stuff` | small things, each with its own switch: the "Navi" key opens Android Auto or CarPlay, CarPlay track and cover on the instrument cluster, a cover that changes with the track, Android Auto track text on old clusters, covers that no longer pile up in memory |
 
 - **04 and 06 are alternatives:** both put a map on the instrument cluster, so they are never installed together.
 - **06 asks for your car during installation:** there are [ready-made settings for six cars](06_AA_Proxy_Cluster_Map/README.md#settings-for-your-car). If yours is not in the list, press Enter.
@@ -164,10 +174,9 @@ sh uninstall-all.sh
 
 ## KNOWN ISSUES
 
-- **02:** CarPlay can still be laggy, the NAC's Wi-Fi is 2.4 GHz only. The freezes that rebooted the Wifi chip should be gone in v2.0 (big progress achieved!). If your session still drops, please tell me.
-- **06:** CarPlay still needs some love (hate it) — really laggy stuff (some progress achieved!).
+- **02:** CarPlay can still be laggy, the NAC's Wi-Fi is 2.4 GHz only. Since v2.0 its 10 second freezes should no longer end the session (big progress achieved!), but the Wi-Fi chip can still crash now and then. Then the session ends, and the Wi-Fi usually comes back by itself in one or two minutes. Connect only the phone to the NAC's hotspot: with more devices the Wi-Fi works worse. If your session still drops, please tell me.
 - **06:** No wireless AA/CP dongles for you (so far)! But some seem to work with AA normally. If CarPlay through a dongle is small or does not start, [switch the map from the iPhone off](06_AA_Proxy_Cluster_Map/README.md#12-carplay-through-a-wireless-adapter).
-- **08:** does not show full screen for CityPark.
+- **08:** does not show full screen for CityPark. May work incorrectly in 2008/208 and other vehicles with 130deg cameras.
 
 ## Important
 

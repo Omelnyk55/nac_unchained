@@ -84,6 +84,21 @@ WIFI_BUS=1
 # After a change:   sh /opt/nac-unchained/features/02-wireless-aa/feature-apply.sh
 # and a reboot (the libraries get into the services when they start).
 CARPLAY=1
+
+# The track of a wireless CarPlay session (28.12): title, artist, album and cover
+# in the NAC's Music app and, with feature 10, on the cluster - as with an iPhone
+# on a cable. The NAC switches Bluetooth off during such a session, so the iPhone
+# is asked inside the session (a way found by StrAlexey, issue 88 on GitHub).
+# CP_TRACK=1 (also when this line is missing): one more library of ours in the
+# CarPlay service, and nacu-wireless-track.service, which runs a second copy of
+# the NAC's own ipod-player during the session. Nothing on a cable changes.
+# CP_TRACK=0: none of it. CP_TRACK_COVER=0: the track without the cover.
+# Log: /tmp/nacu02-trk.log (states only, no titles). Only with CARPLAY=1.
+# After a change:   sh /opt/nac-unchained/features/02-wireless-aa/feature-apply.sh
+# and a reboot.
+CP_TRACK=1
+CP_TRACK_COVER=1
+
 # The CarPlay watcher: restart the Bonjour service (mdnsd) once as soon as the
 # hotspot is up (version 3), and again while mdnsd has not joined it (the
 # CarPlay service restarts with it and so starts afresh for the hotspot; never

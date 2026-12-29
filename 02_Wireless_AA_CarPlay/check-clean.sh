@@ -1,6 +1,7 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - check-clean.sh (version 7, 25.12:
+# NAC UNCHAINED - 02 Wireless Android Auto / CarPlay - check-clean.sh (version 8, 28.12:
+# also the track of a wireless CarPlay session - its service, its two libraries, our player's files; version 7, 25.12:
 # also nacu02-bus and its service; version 6, 14.12: also the four firewall rules of the CarPlay watcher for the hotspot; version 5, 04.12:
 # wireless CarPlay is part of the feature - its parts of the shared LD_PRELOAD lists of the
 # media and CarPlay services, its watcher unit; version 4, 26.11;
@@ -75,6 +76,8 @@ absent $SYSD/multi-user.target.wants/nacu-wireless-cp.service "the link that sta
 absent $SYSD/multi-user.target.wants/nacu-wireless-aa.service "the link that starts it"
 absent $SYSD/nacu-wireless-bus.service "our unit: the Wi-Fi chip's bus"
 absent $SYSD/multi-user.target.wants/nacu-wireless-bus.service "the link that starts it"
+absent $SYSD/nacu-wireless-track.service "our unit: the track of wireless CarPlay"
+absent $SYSD/multi-user.target.wants/nacu-wireless-track.service "the link that starts it"
 absent /opt/nac-unchained/features/02-wireless-aa "the feature folder"
 absent /run/systemd/system/oip-pi-androidauto.service.d/zz-nacu02-wl.conf "a test drop-in of wl-try.sh (gone with a reboot or wl-try.sh stop)"
 absent /run/systemd/system/oip-pi-androidauto.service.d/zz-nacu02-usbrec.conf "a test drop-in of usbrec.sh (gone with a reboot or usbrec.sh stop)"
@@ -86,10 +89,11 @@ if [ -z "$f" ]; then ok "/var/oip/iptables (the stock firewall rules): no file o
 else left "/var/oip/iptables holds: $f"; fi
 # (not the copied NAC_UNCHAINED folder this script runs from - it may lie in /var)
 found=$(find /bin /sbin /lib /usr /etc /opt /var /home/root 2>/dev/null | grep -v "^$PKG/" |
-        grep -E 'nacu02|wireless-aa|wireless-cp|wireless-bus|nacu-check2' |
+        grep -E 'nacu02|wireless-aa|wireless-cp|wireless-bus|wireless-track|nacu_track|nacu-check2' |
         grep -v -e "^$SYSD/nacu-wireless-aa.service$" -e "^$SYSD/multi-user.target.wants/nacu-wireless-aa.service$" \
                 -e "^$SYSD/nacu-wireless-cp.service$" -e "^$SYSD/multi-user.target.wants/nacu-wireless-cp.service$" \
                 -e "^$SYSD/nacu-wireless-bus.service$" -e "^$SYSD/multi-user.target.wants/nacu-wireless-bus.service$" \
+                -e "^$SYSD/nacu-wireless-track.service$" -e "^$SYSD/multi-user.target.wants/nacu-wireless-track.service$" \
                 -e '^/opt/nac-unchained/features/02-wireless-aa')
 if [ -z "$found" ]; then
     ok "no other file with our names in /bin /sbin /lib /usr /etc /opt /var /home/root"
@@ -107,6 +111,11 @@ w=$(systemctl is-active nacu-wireless-cp.service 2>/dev/null)
 case "$w" in
     active|activating) left "the CarPlay watcher nacu-wireless-cp.service is $w" ;;
     *) ok "the CarPlay watcher is not running (${w:-no answer})" ;;
+esac
+w=$(systemctl is-active nacu-wireless-track.service 2>/dev/null)
+case "$w" in
+    active|activating) left "the track service nacu-wireless-track.service is $w" ;;
+    *) ok "the track service is not running (${w:-no answer})" ;;
 esac
 b=""
 for q in /proc/[0-9]*; do [ "$(cat "$q/comm" 2>/dev/null)" = nacu02-bus ] && b="$b ${q##*/}"; done
@@ -146,7 +155,7 @@ m=""
 for q in /proc/[0-9]*; do
     case "$(cat "$q/comm" 2>/dev/null)" in ipod-player|mms) m="$m ${q##*/}" ;; esac
 done
-ml=$(for q in $m; do grep -o 'libnacu02cpw\.so' "/proc/$q/maps" 2>/dev/null; done | sort -u | tr '\n' ' ')
+ml=$(for q in $m; do grep -o -e 'libnacu02cpw\.so' -e 'libnacu02trkp\.so' "/proc/$q/maps" 2>/dev/null; done | sort -u | tr '\n' ' ')
 if [ -z "$ml" ]; then ok "the media service and ipod-player have no library of 02 (wireless CarPlay)"
 else left "the media service or ipod-player still has: $ml- gone after the reboot"; fi
 d=""
@@ -156,7 +165,7 @@ done
 if [ -z "$d" ]; then
     info "the CarPlay service does not run now - its libraries not checked"
 else
-    dl=$(for q in $d; do grep -o 'libnacu02dipo\.so' "/proc/$q/maps" 2>/dev/null; done | sort -u | tr '\n' ' ')
+    dl=$(for q in $d; do grep -o -e 'libnacu02dipo\.so' -e 'libnacu02trk\.so' "/proc/$q/maps" 2>/dev/null; done | sort -u | tr '\n' ' ')
     if [ -z "$dl" ]; then ok "the CarPlay service (pid$d) has no library of 02 (wireless CarPlay)"
     else left "the CarPlay service (pid$d) still has: $dl- gone after the reboot"; fi
 fi
@@ -179,7 +188,7 @@ case "$s" in
     *=loaded*) left "systemd still has nacu-wireless-aa.service loaded ($s) - gone after a reboot" ;;
     *) ok "systemd: nacu-wireless-aa.service not loaded (${s:-no answer})" ;;
 esac
-for u in nacu-wireless-cp.service nacu-wireless-bus.service; do
+for u in nacu-wireless-cp.service nacu-wireless-bus.service nacu-wireless-track.service; do
     s=$(systemctl show -p LoadState $u 2>/dev/null)
     case "$s" in
         *=loaded*) left "systemd still has $u loaded ($s) - gone after a reboot" ;;

@@ -152,5 +152,10 @@ if [ -n "$R" ] && [ "${NACU_ASK_REBOOT:-0}" != 1 ]; then exit $rc; fi
 [ -n "$DONE" ] || exit $rc          # nothing was removed: no reboot to offer
 ask "[NAC UNCHAINED] Reboot the NAC now? [y/N] "
 # over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
-case "$ANSWER" in [yY]*) sync; reboot ;; esac
+# the NAC's reboot finds D-Bus only through this variable, and a shell that did not read /etc/profile has none
+case "$ANSWER" in
+    [yY]*) sync
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket reboot ||
+            say "!! the NAC did not take the reboot. By hand: sync; systemctl --force reboot" ;;
+esac
 exit $rc

@@ -1,7 +1,8 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - 06 AA Proxy Cluster Map - installer (version 8, 26.12: the
-# sizes of this car's three maps on the cluster, read once from the running
+# NAC UNCHAINED - 06 AA Proxy Cluster Map - installer (version 9, 28.12: says
+# that the iPhone's manoeuvres come without a cable too, with feature 02;
+# version 8, 26.12: the sizes of this car's three maps on the cluster, read once from the running
 # navigation and written into the config as numbers; the question about the base
 # shows the bases that are in the folder bases/ now; the settings of the maps
 # have new names, a config of before stays and goes on working; version 7, 24.12:
@@ -33,6 +34,8 @@
 # arrival line) go to the cluster's own navigation widget too - CARPLAY_TURNS in
 # the config: 1 (the default) or 0. A small library of ours in ipod-player (the
 # NAC's program for an iPhone on the cable) asks the iPhone for its route.
+# Without a cable the same comes through feature 02 while it shows the track of
+# wireless CarPlay (CP_TRACK=1 there, the default).
 # How: a library of ours in the Android Auto service stands between the service
 # and the phone (two protected sessions instead of one) and adds the cluster
 # display to what the NAC offers the phone; a decoder and a display program of
@@ -411,7 +414,8 @@ say "after the reboot: connect the phone, start Android Auto and a route in a na
 say "its picture for the cluster goes on the instrument cluster (in a view with a map),"
 say "its maneuvers on the cluster's own navigation widget (TURNS in the config: 17, 15 or 0)."
 say "With an iPhone: start CarPlay and Apple Maps - its map goes on the instrument cluster the same way;"
-say "with the iPhone on the cable its maneuvers go on the cluster's own navigation widget (CARPLAY_TURNS)."
+say "its maneuvers go on the cluster's own navigation widget (CARPLAY_TURNS) - on the cable, and in wireless"
+say "CarPlay together with feature 02 of the same package (CP_TRACK=1 there, the default)."
 say "Logs: /tmp/nacu06-usb.log, /tmp/nacu06-dec.log, /tmp/nacu06-clustermap.log, /tmp/nacu06-nav.log,"
 say "      /tmp/nacu06-cpalt.log, /tmp/nacu06-cpdec.log, /tmp/nacu06-cpturns.log (CarPlay); settings: $FEAT/config"
 say "undo: sh 06_AA_Proxy_Cluster_Map/uninstall.sh"
@@ -425,5 +429,10 @@ fi
 printf "[NAC UNCHAINED/06] Reboot the NAC now? [y/N] "
 read -r a
 # over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
-case "$a" in [yY]*) say "rebooting..."; sync; reboot ;; esac
+# the NAC's reboot finds D-Bus only through this variable, and a shell that did not read /etc/profile has none
+case "$a" in
+    [yY]*) say "rebooting..."; sync
+        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket reboot ||
+            say "!! the NAC did not take the reboot. By hand: sync; systemctl --force reboot" ;;
+esac
 exit 0
