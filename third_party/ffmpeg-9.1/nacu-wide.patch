@@ -1,0 +1,130 @@
+--- a/libavcodec/avcodec.c
++++ b/libavcodec/avcodec.c
+@@ -46,6 +46,7 @@
+ #include "hwconfig.h"
+ #include "internal.h"
+ #include "libavutil/refstruct.h"
++#include "nacu_wide.h" /* changed for NAC UNCHAINED, 29 December 2026: nw_cut() in avcodec_receive_frame() */
+ 
+ /**
+  * Maximum size in bytes of extradata.
+@@ -720,7 +721,10 @@
+ 
+ int avcodec_receive_frame(AVCodecContext *avctx, AVFrame *frame)
+ {
+-    return avcodec_receive_frame_flags(avctx, frame, 0);
++    int ret = avcodec_receive_frame_flags(avctx, frame, 0);
++    if (!ret && ff_codec_is_decoder(avctx->codec))
++        nw_cut(frame);
++    return ret;
+ }
+ 
+ #define WRAP_CONFIG(allowed_type, field, var, field_type, sentinel_check)   \
+--- a/libavcodec/nacu_wide.h
++++ b/libavcodec/nacu_wide.h
+@@ -0,0 +1,105 @@
++/* Cuts an 800x480 view, centred on the car marker, out of a wider CarPlay
++ * cluster picture. Included by libavcodec/avcodec.c. LGPL 2.1 or later.
++ * Not a file of FFmpeg: added for NAC UNCHAINED, 29 December 2026. */
++#include <fcntl.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <unistd.h>
++
++#define NW_W 800
++#define NW_H 480
++#define NW_PANEL 330
++#define NW_CONF "/opt/nac-unchained/features/06-aa-cluster-map/cp-wide"
++#define NW_TURNS "/tmp/nacu06-turns"
++
++static int64_t nw_now(void)
++{
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
++}
++
++static int nw_read(const char *env, const char *path, char *buf, int size)
++{
++    const char *p = getenv(env);
++    int n, fd = open(p ? p : path, O_RDONLY | O_CLOEXEC);
++    if (fd < 0)
++        return 0;
++    n = read(fd, buf, size - 1);
++    close(fd);
++    if (n <= 0)
++        return 0;
++    buf[n] = 0;
++    return 1;
++}
++
++static int nw_fit(int x, int max)
++{
++    return (x < 0 ? 0 : x > max ? max : x) & ~7;
++}
++
++static void nw_cut(AVFrame *f)
++{
++    static uint8_t pad[NW_W * NW_H * 3 / 2];
++    static int64_t looked = -1000, turn_at = -1000000;
++    static int x = -1, x_free, x_route, last_w;
++    int max = f->width - NW_W, planes, want, i;
++    int64_t now;
++    char buf[2048];
++
++    if (f->width < NW_W || f->height > NW_H || (f->height & 1) ||
++        (f->width == NW_W && f->height == NW_H))
++        return;
++    if (f->format == AV_PIX_FMT_YUV420P || f->format == AV_PIX_FMT_YUVJ420P)
++        planes = 3;
++    else
++        return;
++
++    now = nw_now();
++    if (now - looked >= 250 || f->width != last_w) {
++        int a, b;
++        looked  = now;
++        x_free  = max / 2;
++        x_route = (f->width + NW_PANEL) / 2 - NW_W / 2;
++        if (nw_read("NACU_WIDE_CONF", NW_CONF, buf, sizeof(buf)) &&
++            sscanf(buf, "%d %d", &a, &b) == 2) {
++            x_free  = a;
++            x_route = b;
++        }
++        x_free  = nw_fit(x_free, max);
++        x_route = nw_fit(x_route, max);
++        if (nw_read("NACU_WIDE_TURNS", NW_TURNS, buf, sizeof(buf)) &&
++            strstr(buf, "\nstatus 0\n"))
++            turn_at = now;
++    }
++    want = now - turn_at < 3000 ? x_route : x_free;
++    if (x < 0 || f->width != last_w)
++        x = want;
++    else if (x != want) {
++        int step = (want - x) / 4 & ~1;
++        x = abs(want - x) <= 8 || !step ? want : x + step;
++    }
++    last_w = f->width;
++
++    f->data[0] += x;
++    for (i = 1; i < planes; i++)
++        f->data[i] += x / 2;
++
++    if (f->height < NW_H) {
++        int top = (NW_H - f->height) & ~1, r;
++        uint8_t *d = pad;
++        for (i = 0; i < planes; i++) {
++            int w = i ? NW_W / 2 : NW_W, h = i ? NW_H / 2 : NW_H, t = i ? top / 2 : top;
++            memset(d, i ? 128 : 16, w * t);
++            for (r = t; r < h; r++)
++                memcpy(d + r * w, f->data[i] + (r - t) * f->linesize[i], w);
++            f->data[i]     = d;
++            f->linesize[i] = w;
++            d += w * h;
++        }
++    }
++    f->width  = NW_W;
++    f->height = NW_H;
++}
