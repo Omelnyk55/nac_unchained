@@ -184,7 +184,7 @@ The base `WIDE-CIROCCO-508` asks the iPhone for 1136×480 instead. The decoder `
   ```
 
 - **Waze:** it gives no maneuvers, so with a route the full map stays as with `CIROCCO-508`, and in the small maps the marker is no longer in the middle. Use `CIROCCO-508`.
-- **Apple Maps:** not tried.
+- **Apple Maps:** with a route the marker is too far to the left. It seems to stay in the middle of the iPhone's picture, but the decoder moves the part for every route: it does not know which app navigates. `168 168` in `cp-wide` should bring it back to the middle; Google Maps with a route is then on the right again.
 - **More work for the NAC's processor:** the picture has 42 % more pixels.
 
 ### Step 2: numbers in `CROP_…`
