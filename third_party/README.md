@@ -15,7 +15,7 @@ Since release v2.0 the files that a feature installs are packed: they are in the
 | 04 | `bin/nacu-clusternav` | musl libc 1.2.5 and helper routines of the Zig 0.13.0 runtime, linked in statically | MIT (musl), MIT (Zig), Apache-2.0 WITH LLVM-exception (routines ported from LLVM) | `musl-1.2.5/`, `zig-0.13.0/`, `llvm/` |
 | 05 | `bin/nacu05-touchd` | as `nacu-clusternav` | as `nacu-clusternav` | as `nacu-clusternav` |
 | 06 | `bin/nacu06-clustermap` | as `nacu-clusternav` | as `nacu-clusternav` | as `nacu-clusternav` |
-| 06 | `bin/nacu06-cpdec` | FFmpeg 9.1: libavcodec (only its H.264 decoder and parser) and libavutil, unmodified, linked in statically; and as `nacu-clusternav` | LGPL-2.1-or-later (FFmpeg); and as `nacu-clusternav` | `ffmpeg-9.1/`, and as `nacu-clusternav` |
+| 06 | `bin/nacu06-cpdec` | FFmpeg 9.1: libavcodec (only its H.264 decoder and parser), modified, and libavutil, unmodified, linked in statically; and as `nacu-clusternav` | LGPL-2.1-or-later (FFmpeg); and as `nacu-clusternav` | `ffmpeg-9.1/`, and as `nacu-clusternav` |
 | all | `_framework/nacu-open`: unpacks the features during installation, it does not stay on the NAC | as `nacu-clusternav` | as `nacu-clusternav` | as `nacu-clusternav` |
 | 06 | `bin/libnacu06dec.so` | h264bsd, the H.264 decoder of the Android Open Source Project, unmodified | Apache-2.0 | `h264bsd/` |
 
@@ -33,7 +33,7 @@ Every other program and library of the features holds only NAC UNCHAINED's own c
 **FFmpeg 9.1** (`ffmpeg-9.1/`) - GNU Lesser General Public License 2.1 or later; NAC UNCHAINED uses it under version 2.1:
 - the license must go with the program - `ffmpeg-9.1/COPYING.LGPLv2.1`, with FFmpeg's own notes on its licensing `ffmpeg-9.1/LICENSE.md`; both byte for byte from the release archive;
 - the complete source code of the library must be available - `ffmpeg-9.1/ffmpeg-9.1.tar.xz`, the release archive byte for byte, with FFmpeg's signature of it;
-- changes to the library must be stated - there are none: the libraries were built from the unmodified source in that archive (`ffmpeg-9.1/README.md` says how);
+- changes to the library must be stated - they are in `ffmpeg-9.1/nacu-wide.patch`, and `ffmpeg-9.1/README.md` says what they do and how the libraries were built;
 - the program must be relinkable with a modified library - `ffmpeg-9.1/relink/nacu06-cpdec.o`, NAC UNCHAINED's own part of `nacu06-cpdec` as an object file, and the link command in `ffmpeg-9.1/README.md`;
 - the terms of the program must allow modifying it for one's own use and reverse engineering for debugging such modifications - for `06_AA_Proxy_Cluster_Map/bin/nacu06-cpdec`, the terms of NAC UNCHAINED allow both.
 

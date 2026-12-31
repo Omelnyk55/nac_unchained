@@ -42,6 +42,7 @@ The installer asks which base fits your car. A base is a ready-made settings fil
 | `CIROCCO-C5AIRCROSS` | Citroën C5 Aircross whose small map is square | the small maps of Android Auto, by an owner. The rest is calculated |
 | `VISTEON-2008` | Peugeot 2008, second generation (2019 on) | CarPlay, by an owner. Android Auto is calculated |
 | `VISTEON-CORSA` | Opel Corsa F (2019 on) | Android Auto, by an owner. CarPlay is calculated |
+| `WIDE-CIROCCO-508` | Peugeot 508, second generation (2018 on), for Google Maps on an iPhone: [a wider picture](#a-wider-picture-from-the-iphone) | all three maps of CarPlay with Google Maps, by an owner |
 
 **Your car is not in the list?** Press Enter. On the first installation that gives you the common settings, and the maps still take the sizes that your NAC names. Later, Enter keeps what you have.
 
@@ -58,7 +59,7 @@ sh 06_AA_Proxy_Cluster_Map/install.sh base=cirocco-3008fl
 - A base replaces your settings. If you had edited them, the old file stays next to the new one as `config.before-base`.
 - Back to the common settings: `sh 06_AA_Proxy_Cluster_Map/install.sh --reset`. An edited `config` is kept in the same way.
 
-**A base of your own.** Copy the closest file in `bases/` under a new name, for example `my-car.config`. Write in its first line what it is for: `# CAR: my own 3008`. Change the numbers, run `sh 06_AA_Proxy_Cluster_Map/install.sh` and choose it. The dialog of `install-all.sh` shows only the six bases above.
+**A base of your own.** Copy the closest file in `bases/` under a new name, for example `my-car.config`. Write in its first line what it is for: `# CAR: my own 3008`. Change the numbers, run `sh 06_AA_Proxy_Cluster_Map/install.sh` and choose it. The dialog of `install-all.sh` shows only the bases above.
 
 If you have found numbers that look better, please share your `config` and the model of your car.
 
@@ -79,6 +80,7 @@ If your car is in the list above, try its base first. Then find what you see and
 | The full map fills only the upper part of the screen | the cluster shows all 480 rows but the NAC does not know it: `SIZE_FULL=800,480` | [8](#8-a-cluster-that-shows-all-480-rows-visteon-ds7) |
 | Android Auto is fine, CarPlay is not | `CARPLAY_PICTURE` and the `CARPLAY_CROP_…` lines. `PICTURE` and `CROP_…` do nothing with an iPhone | [9](#9-the-same-margins-for-carplay-as-for-android-auto), [10](#10-a-cut-for-the-iphone-only) |
 | iPhone, Google Maps or Waze with a route: the marker is at the side of the small map or outside it | move `CARPLAY_CROP_WINDOW` and `CARPLAY_CROP_POPUP` to the right: the marker is at column 565 then | [11](#11-two-cuts-with-a-route-and-without) |
+| iPhone, Google Maps with a route: the marker is right of the middle of the full map | the base `WIDE-CIROCCO-508`, so far only for the 508 | [A wider picture](#a-wider-picture-from-the-iphone) |
 | CarPlay through a wireless adapter is small in the middle of the main screen, or does not start | `CARPLAY=0`: the adapter cannot pass on a second screen | [12](#12-carplay-through-a-wireless-adapter) |
 | Apple Maps: an even dark field instead of the map | none of these lines. Another app is navigating, for example Google Maps in the background, and Apple Maps has no route of its own. End that route or set it in Apple Maps | |
 
@@ -166,6 +168,24 @@ These are the common settings. In the bases for the six cars the cuts are switch
 - **iPhone.** It takes neither `density` nor `theme`. Its side margins do not move the marker: Google Maps puts it at column 400 without a route, Google Maps and Waze at column 565 with one.
 - **An empty `CARPLAY_PICTURE=""`** means: stay inside the cut of the full map.
 - A line with an unknown word or a number out of range is refused as a whole, and the command says so. Without `PICTURE` the phone draws its picture without margins.
+
+### A wider picture from the iPhone
+
+With a route, Google Maps on an iPhone puts the marker at column 565 of 800. The full map takes the whole width, so a cut cannot bring the marker to the middle without making the map larger.
+
+The base `WIDE-CIROCCO-508` asks the iPhone for 1136×480 instead. The decoder `nacu06-cpdec` takes 800×480 out of it, with the marker near column 400 both with a route and without one. The map keeps its size and there are no dark strips. The `CARPLAY_CROP_…` lines count in that 800×480 part.
+
+- **An 800×480 picture is not touched,** so the other bases work as before.
+- **How it knows about the route:** from the maneuvers, as the second cut does. Google Maps does not always give one at the start, so the marker can stand on the right until the first maneuver comes.
+- **To move the marker,** write two numbers into the file `cp-wide`: the first column of the part without a route and with one, 0 to 336. A larger number moves the marker to the left. It works at once, without a reboot. Without the file they are 168 and 328:
+
+  ```
+  echo "168 320" > /opt/nac-unchained/features/06-aa-cluster-map/cp-wide
+  ```
+
+- **Waze:** it gives no maneuvers, so with a route the full map stays as with `CIROCCO-508`, and in the small maps the marker is no longer in the middle. Use `CIROCCO-508`.
+- **Apple Maps:** with a route the marker is too far to the left. It seems to stay in the middle of the iPhone's picture, but the decoder moves the part for every route: it does not know which app navigates. `168 168` in `cp-wide` should bring it back to the middle; Google Maps with a route is then on the right again.
+- **More work for the NAC's processor:** the picture has 42 % more pixels.
 
 ### Step 2: numbers in `CROP_…`
 
