@@ -1,19 +1,24 @@
 #!/bin/sh
 # ============================================================================
-# NAC UNCHAINED - remove several features in one go (version 2, 22.11: a dialog)
+# NAC UNCHAINED - remove several features in one go (version 3, 31.12: reboot
+# flags and no input with flags is an error; version 2, 22.11: a dialog)
 #     sh uninstall-all.sh          shows every installed feature - its name, what
 #                                  it does, whether it is switched off - and asks
 #                                  which to remove
 #     sh uninstall-all.sh 03       removes these without asking (any combination,
 #                                  any order; also one that is not installed -
 #                                  its uninstaller then cleans up what it finds)
+# Flags (in any order with numbers): --no-reboot skips the reboot question;
+# --reboot reboots without asking when everything that ran succeeded.
 # Each feature is removed by its own uninstall.sh, exactly as when it is run
 # alone; the others keep working. The shared framework goes with the last one.
 # The uninstallers are told not to ask for a reboot and get no input at all, so
-# none of them can stop the next one; ONE reboot question comes at the end.
+# none of them can stop the next one; ONE reboot question comes at the end,
+# unless a flag already answered it.
 # The names come from about.txt in the feature folders next to this script.
 # Exit code: 0 when every uninstaller that ran succeeded (also when nothing was
-# chosen), 1 otherwise.
+# chosen), 1 otherwise. With flags, no input at the feature choice or the yes
+# to remove is an error.
 # NACU_ROOT is only for tests on a PC (empty on the NAC); there the reboot
 # question is asked only with NACU_ASK_REBOOT=1.
 # ============================================================================
@@ -21,6 +26,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 R=${NACU_ROOT:-}
 BASE=$R/opt/nac-unchained
 say() { echo "[NAC UNCHAINED] $*"; }
+die() { say "ERROR: $*" >&2; exit 1; }
 [ -n "$R" ] || [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 
 has() {        # WORD LIST -> is WORD one of the words of LIST
@@ -51,6 +57,7 @@ ask() {        # PROMPT -> ANSWER (only its printable characters: telnet may add
         return 0
     fi
     echo
+    ENDED=1
     return 1
 }
 
@@ -96,8 +103,33 @@ choose() {     # asks for the numbers -> SEL (in the order of the list); 1 = not
     done
 }
 
+do_reboot() {
+    sync
+    # the NAC's reboot finds D-Bus only through this variable, and a shell that did not read /etc/profile has none
+    if DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket reboot; then return 0; fi
+    say "!! the NAC did not take the reboot. By hand: sync; systemctl --force reboot"
+    return 1
+}
+
 # the numbers of the installed features, in order
 ALL=$(ls "$BASE/features" 2>/dev/null | grep '^[0-9][0-9]-' | cut -c1-2 | sort -u | tr '\n' ' ')
+
+FLAGS=0; ENDED=0; REBOOT=""; NUMS=""
+for arg in "$@"; do
+    case "$arg" in
+        --reboot)
+            FLAGS=1
+            [ "$REBOOT" != no ] || die "--reboot and --no-reboot cannot be used together"
+            REBOOT=yes ;;
+        --no-reboot)
+            FLAGS=1
+            [ "$REBOOT" != yes ] || die "--reboot and --no-reboot cannot be used together"
+            REBOOT=no ;;
+        -*) die "unknown flag: $arg. Flags: --reboot --no-reboot" ;;
+        *) NUMS="$NUMS $arg" ;;
+    esac
+done
+set -f; set -- $NUMS; set +f
 
 if [ $# -eq 0 ]; then
     if [ -z "$ALL" ]; then
@@ -106,11 +138,15 @@ if [ $# -eq 0 ]; then
         exit 0
     fi
     show_list
-    choose || { say "nothing chosen - nothing removed"; exit 0; }
+    choose || {
+        if [ "$FLAGS" = 1 ] && [ "$ENDED" = 1 ]; then die "no answer - nothing removed"; fi
+        say "nothing chosen - nothing removed"; exit 0
+    }
     echo
     say "To remove:"
     for n in $SEL; do printf '  %s  %s\n' "$n" "$(name_of "$n")"; done
     ask "[NAC UNCHAINED] Remove these? [y/N] "
+    if [ "$FLAGS" = 1 ] && [ "$ENDED" = 1 ]; then die "no answer - nothing removed"; fi
     case "$ANSWER" in [yY]*) ;; *) say "nothing removed"; exit 0 ;; esac
     set -- $SEL
 else
@@ -150,12 +186,16 @@ fi
 say "done (rc=$rc). A reboot completes the removal."
 if [ -n "$R" ] && [ "${NACU_ASK_REBOOT:-0}" != 1 ]; then exit $rc; fi
 [ -n "$DONE" ] || exit $rc          # nothing was removed: no reboot to offer
+case "$REBOOT" in
+    no) exit $rc ;;
+    yes)
+        if [ "$rc" != 0 ]; then say "!! not rebooting: something failed"; exit $rc; fi
+        do_reboot || exit 1
+        exit $rc ;;
+esac
 ask "[NAC UNCHAINED] Reboot the NAC now? [y/N] "
 # over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
-# the NAC's reboot finds D-Bus only through this variable, and a shell that did not read /etc/profile has none
 case "$ANSWER" in
-    [yY]*) sync
-        DBUS_SYSTEM_BUS_ADDRESS=unix:path=/run/dbus/system_bus_socket reboot ||
-            say "!! the NAC did not take the reboot. By hand: sync; systemctl --force reboot" ;;
+    [yY]*) do_reboot ;;
 esac
 exit $rc

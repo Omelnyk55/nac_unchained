@@ -151,11 +151,6 @@ Already have an older version? Read [Updating](#updating-from-an-older-version) 
    - Enter numbers (`2 5`) or `all`; Enter alone exits.
    - It asks `y` before installing, and asks once about a reboot at the end.
 
-Without questions, by numbers:
-```
-sh install-all.sh 01 03
-```
-
 One feature on its own:
 ```
 sh 02_Wireless_AA_CarPlay/install.sh
@@ -163,16 +158,51 @@ sh 02_Wireless_AA_CarPlay/install.sh
 
 Always run the scripts as `sh <script>`: a USB stick on the NAC is mounted without execute permission.
 
+### Without questions, over SSH
+
+From the project folder on your PC, copy the whole folder to the NAC:
+
+```
+COPYFILE_DISABLE=1 tar cf - --exclude .git . | ssh root@NAC 'mkdir -p /var/temp/NAC_UNCHAINED && tar xf - -C /var/temp/NAC_UNCHAINED'
+```
+
+Then give the feature numbers and the answers as flags:
+
+```
+ssh -n root@NAC 'cd /var/temp/NAC_UNCHAINED && sh install-all.sh 01 06 --firmware=44.07.33.32 --base=CIROCCO-3008FL --no-reboot 2>&1' > install.log
+echo $?
+```
+
+`install.log` has the output and the errors. Exit code 0 means everything asked for was done; an error gives a nonzero exit code. Run `echo $?` immediately after the SSH command to read it. `ssh -n` gives the scripts no input, so a forgotten flag cannot leave the command waiting. No answer at the firmware question is an error; an answered `n` or just Enter still quits with 0.
+
+| Flag | Where | Meaning |
+|---|---|---|
+| `--firmware=VERSION` | `install-all.sh`, every `install.sh` | the yes for this firmware. The NAC's files must say the same version, else nothing is installed and the version found is named. Only known versions are taken |
+| `--base=NAME` | `install-all.sh` (06's `install.sh` has it) | the base for 06: a name from `bases/`, any case, or a number from 06's `about.txt`. An error when 06 is not among the chosen features |
+| `--no-reboot` | both `-all` scripts (the single ones that reboot have it) | do not reboot, do not ask |
+| `--reboot` | both `-all` scripts | reboot at the end without asking, only when something was done and nothing failed |
+
+Flags and feature numbers go in any order. With flags but no numbers the dialog still asks for the features; the flags answer their own questions. Unknown flags, an unknown base, or `--reboot` together with `--no-reboot` stop the run before anything is changed.
+
+Without `--base=` and with no input, 06 keeps its installed settings (the first time: the common ones), as with just Enter. Without a reboot flag and with no input, the NAC does not reboot. With `--reboot` the NAC may close the connection before SSH gets the exit code (`ssh` then gives 255): to be sure of the result use `--no-reboot`, check it, and reboot afterwards. `--firmware=` works with a single installer too, for example `sh 02_Wireless_AA_CarPlay/install.sh --firmware=44.07.33.32 --no-reboot`.
+
 ## Uninstallation
 
 ```
 sh uninstall-all.sh
 ```
+
 - The dialog lists the installed features and asks which ones to remove.
-- By numbers, without questions: `sh uninstall-all.sh 03`. One feature on its own: `sh 03_True_Fullscreen/uninstall.sh`.
+- By numbers: `sh uninstall-all.sh 03 --no-reboot` removes it without questions. Use `--reboot` instead to reboot at the end when everything succeeded. One feature on its own: `sh 03_True_Fullscreen/uninstall.sh`.
 - After the reboot you can check that a feature left nothing behind: `sh 07_Debloating/check-clean.sh` (read-only; every feature has its own).
 - When the last feature is removed, the shared part (`nac-unchained.service`) goes with it.
 - Backup copies of factory files in `/opt/nac-unchained/backup` are kept on purpose.
+
+Over SSH, without questions:
+
+```
+ssh -n root@NAC 'cd /var/temp/NAC_UNCHAINED && sh uninstall-all.sh 03 --no-reboot 2>&1'
+```
 
 ## Where things live on the NAC
 
