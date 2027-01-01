@@ -1,6 +1,8 @@
 # ============================================================================
 # NAC UNCHAINED - which firmware this NAC runs, and the yes to install on it
-# (version 2, 23.12.2026: + 44.07.05.22 and 44.02.16.52; version 1, 18.12.2026). Not a program: install-all.sh and every feature's
+# (version 3, 31.12.2026: --firmware= and no answer is an error; version 2,
+# 23.12.2026: + 44.07.05.22 and 44.02.16.52; version 1, 18.12.2026).
+# Not a program: install-all.sh and every feature's
 # install.sh read it in (". _framework/fw-detect.sh") before they write
 # anything. It is not copied to the NAC's /opt.
 #
@@ -14,8 +16,8 @@
 #                      DIR/NN_*) are made for it (FIRMWARE= in their about.txt)
 #   fw_confirm WHAT DIR NN...
 #                      all of the above, then the question:
-#                      0 = install, 1 = no (or no answer), 2 = the version
-#                      handed over in NACU_FW_OK is not this NAC's
+#                      0 = install, 1 = no, 2 = the version handed over in
+#                      NACU_FW_OK is not this NAC's, 3 = no answer
 #
 # A version is known by its FILES, not by its name: every marker file of a
 # version below must have that version's MD5. The markers are stock files that
@@ -25,11 +27,14 @@
 # /etc/os-release is only shown.
 #
 # The yes:
+#   --firmware=VERSION  a known version from the caller's arguments, put in
+#                       NACU_FW_OK (wins over its value in the environment);
+#                       FW_FLAG is the version, empty when no flag was given
 #   NACU_FW_OK=VERSION  (install-all.sh asked once for all and hands the version
 #                       over): no question - but this NAC's files must say the
 #                       same version, else nothing is installed
 #   otherwise           the question, answered on the input: y = install;
-#                       anything else, or no input at all = nothing installed
+#                       anything else = nothing installed; no input is an error
 # NACU_ROOT is only for tests on a PC (empty on the NAC): there nothing is shown
 # or asked (only NACU_FW_OK is checked) unless NACU_ASK_FW=1 - then all is as on
 # the NAC.
@@ -152,7 +157,7 @@ fw_made() {    # DIR NN... -> which of the features NN (folders DIR/NN_*) are ma
     return 0
 }
 
-fw_confirm() {     # WHAT DIR NN... -> 0 = install; 1 = no (or no answer); 2 = NACU_FW_OK is not this NAC's version
+fw_confirm() {     # WHAT DIR NN... -> 0 = install; 1 = no; 2 = NACU_FW_OK is not this NAC's version; 3 = no answer
     fw_w=$1; shift
     fw_detect
     if [ -n "${NACU_FW_OK:-}" ]; then
@@ -166,9 +171,35 @@ fw_confirm() {     # WHAT DIR NN... -> 0 = install; 1 = no (or no answer); 2 = N
     fw_made "$@"
     printf '[NAC UNCHAINED] Install %s on %s? [y/N] ' "$fw_w" "$(fw_text)"
     fw_ans=""
-    if read -r fw_ans || [ -n "$fw_ans" ]; then :; else echo; fi
+    if read -r fw_ans || [ -n "$fw_ans" ]; then :; else
+        echo
+        fw_say "ERROR: no answer - nothing installed. Without questions: --firmware=VERSION (this NAC: $FW_VERSION)" >&2
+        return 3
+    fi
     # over telnet the answer may arrive as "y" + carriage return: anything that starts with y counts
     case "$fw_ans" in [yY]*) return 0 ;; esac
     fw_say "nothing installed"
     return 1
 }
+
+FW_FLAG=""
+for fw_arg in "$@"; do
+    case "$fw_arg" in
+        --firmware=*)
+            if [ -n "$FW_FLAG" ]; then
+                fw_say "ERROR: give --firmware only once" >&2
+                exit 1
+            fi
+            FW_FLAG=${fw_arg#*=}
+            fw_versions=$(fw_known | sed -n 's/^version \([^ ]*\) .*$/\1/p' | tr '\n' ' ')
+            fw_valid=0
+            for fw_v in $fw_versions; do
+                [ "$FW_FLAG" = "$fw_v" ] && fw_valid=1
+            done
+            if [ "$fw_valid" != 1 ]; then
+                fw_say "ERROR: unknown firmware: '$FW_FLAG'. Known versions: ${fw_versions% }" >&2
+                exit 1
+            fi
+            NACU_FW_OK=$FW_FLAG ;;
+    esac
+done
