@@ -8,11 +8,13 @@
 #                                  what it does, whether it is installed - and
 #                                  asks which to install
 #     sh install-all.sh 01 03      installs these (any combination, any order);
-#                                  asks only the yes for the firmware
+#                                  asks for firmware, feature settings and reboot
 # Flags (in any order with numbers): --firmware=VERSION, --base=NAME,
 # --reboot, --no-reboot. The firmware flag answers the yes for that version.
 # --base names the settings for 06; --no-reboot skips the reboot question,
 # --reboot reboots without asking when everything that ran succeeded.
+# With numbers and --firmware, never read stdin. Omitted settings have the
+# same effect as Enter in the dialog and reboot defaults to no.
 # Before anything is installed the script shows which firmware the NAC runs: the
 # name in /etc/os-release and the version recognised by the files
 # (_framework/fw-detect.sh), whether the features are tried on a live NAC with
@@ -34,8 +36,8 @@
 # cluster the car has):
 #     ASK=the question   ASK_ANSWERS=the answers it takes, words (like: 1 2)
 #     ASK_<answer>=what that answer means   ASK_ENTER=what just Enter means
-# It is asked here, before the first installer runs - also with numbers on the
-# command line - and the answer goes to that feature's installer in the
+# In interactive mode it is asked here before the first installer runs.
+# The answer goes to that feature's installer in the
 # environment variable NACU_FEATURE_ANSWER (empty: just Enter or no input - the
 # installer then does as when it is run alone without an answer).
 # In the dialog: of two alternatives picked together the script asks which one;
@@ -260,7 +262,9 @@ FLAGS=0; ENDED=0; REBOOT=""; PICK_BASE=""; PICKED_BASE=0; NUMS=""
 for arg in "$@"; do
     case "$arg" in
         --firmware=*) FLAGS=1 ;;
-        --base=*|base=*) FLAGS=1; PICK_BASE=${arg#*=}; PICKED_BASE=1 ;;
+        --base=*|base=*)
+            [ "$PICKED_BASE" = 0 ] || die "give --base only once"
+            FLAGS=1; PICK_BASE=${arg#*=}; PICKED_BASE=1 ;;
         --reboot)
             FLAGS=1
             [ "$REBOOT" != no ] || die "--reboot and --no-reboot cannot be used together"
@@ -270,12 +274,20 @@ for arg in "$@"; do
             [ "$REBOOT" != yes ] || die "--reboot and --no-reboot cannot be used together"
             REBOOT=no ;;
         -*) die "unknown flag: $arg. Flags: --firmware=VERSION --base=NAME --reboot --no-reboot" ;;
-        *) NUMS="$NUMS $arg" ;;
+        *)
+            case "$arg" in
+                [0-9]) n=0$arg ;;
+                [0-9][0-9]) n=$arg ;;
+                *) die "invalid feature number '$arg'" ;;
+            esac
+            has "$n" "$ALL" || die "unknown feature $n or missing install.sh"
+            has "$n" "$NUMS" && die "duplicate feature $n"
+            NUMS="$NUMS $n" ;;
     esac
 done
-set -f; set -- $NUMS; set +f
+set -- $NUMS    # only validated two-digit numbers
 
-ANSWERS=""
+ANSWERS=""; BATCH=0
 if [ $# -eq 0 ]; then
     [ -n "$ALL" ] || { say "no feature folder with an install.sh next to this script"; exit 1; }
     show_list
@@ -305,37 +317,37 @@ if [ $# -eq 0 ]; then
     fi
     set -- $SEL
 else
-    # numbers on the command line: no questions but the yes for the firmware. "1" means "01";
-    # two alternatives together are refused
-    args=""
+    # Check the whole selection before invoking any individual installer.
     for n in "$@"; do
-        case "$n" in [0-9]) n=0$n ;; esac
-        args="$args $n"
-    done
-    set -f; set -- $args; set +f
-    for n in "$@"; do
-        has "$n" "$ALL" || continue
         a=$(alt_of "$n")
+        [ -n "$a" ] || continue
         if has "$a" "$*"; then
             say "!! $n ($(name_of "$n")) and $a ($(name_of "$a")) are alternatives: they are never installed together."
             say "!! Nothing installed - name only one of the two."
             exit 1
         fi
+        [ -z "$(installed_id "$a")" ] || die "feature $n conflicts with installed feature $a"
     done
     pick_base "$@"
-    fw_confirm "$*" "$HERE" $(for n in "$@"; do has "$n" "$ALL" && printf '%s ' "$n"; done)
+    fw_confirm "$*" "$HERE" "$@"
     case $? in
         0) ;;
         1) exit 0 ;;        # no: nothing installed, as in the dialog
         *) exit 1 ;;
     esac
+    if [ -n "$FW_FLAG" ]; then
+        BATCH=1
+        REBOOT=${REBOOT:-no}
+    fi
 fi
 # the version that got the yes: the installers check it against the NAC's files and do not ask again
 NACU_FW_OK=$FW_VERSION
 export NACU_FW_OK
 
 # the features' own questions: all of them before the first installer runs
-if [ -z "$R" ] || [ "${NACU_ASK_FEATURES:-0}" = 1 ]; then questions "$@"; fi
+if [ "$BATCH" = 0 ] && { [ -z "$R" ] || [ "${NACU_ASK_FEATURES:-0}" = 1 ]; }; then
+    questions "$@"
+fi
 
 rc=0; DONE=""; FAILED=""
 for n in "$@"; do

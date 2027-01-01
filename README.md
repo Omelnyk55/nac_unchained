@@ -160,20 +160,24 @@ Always run the scripts as `sh <script>`: a USB stick on the NAC is mounted witho
 
 ### Without questions, over SSH
 
-From the project folder on your PC, copy the whole folder to the NAC:
+Use a **fresh destination** for every release. For an update, follow [Updating](#updating-from-an-older-version) first, including saving any personal files and removing the old staging folder. The command below creates the destination and refuses to extract anything if it already exists.
+
+Run this from the project folder on your PC.
 
 ```
-COPYFILE_DISABLE=1 tar cf - --exclude .git . | ssh root@NAC 'mkdir -p /var/temp/NAC_UNCHAINED && tar xf - -C /var/temp/NAC_UNCHAINED'
+COPYFILE_DISABLE=1 tar cf - --exclude .git . | ssh root@NAC 'mkdir /var/temp/NAC_UNCHAINED && tar xf - -C /var/temp/NAC_UNCHAINED'
 ```
 
-Then give the feature numbers and the answers as flags:
+Stop if the copy fails. An interrupted transfer may leave an incomplete folder. Start over with a fresh destination before running any installer.
+
+With feature numbers and `--firmware=VERSION`, `install-all.sh` never reads standard input, even if the SSH channel keeps it open. It preserves the settings of 06 by default and skips the reboot unless explicitly requested.
 
 ```
 ssh -n root@NAC 'cd /var/temp/NAC_UNCHAINED && sh install-all.sh 01 06 --firmware=44.07.33.32 --base=CIROCCO-3008FL --no-reboot 2>&1' > install.log
 echo $?
 ```
 
-`install.log` has the output and the errors. Exit code 0 means everything asked for was done; an error gives a nonzero exit code. Run `echo $?` immediately after the SSH command to read it. `ssh -n` gives the scripts no input, so a forgotten flag cannot leave the command waiting. No answer at the firmware question is an error; an answered `n` or just Enter still quits with 0.
+`install.log` contains the output and errors. Check the exit status immediately. A nonzero status indicates a failure. Argument errors stop the entire request before any feature runs. A later error in a feature can leave other features applied, so check the log before retrying.
 
 | Flag | Where | Meaning |
 |---|---|---|
@@ -182,9 +186,13 @@ echo $?
 | `--no-reboot` | both `-all` scripts (the single ones that reboot have it) | do not reboot, do not ask |
 | `--reboot` | both `-all` scripts | reboot at the end without asking, only when something was done and nothing failed |
 
-Flags and feature numbers go in any order. With flags but no numbers the dialog still asks for the features; the flags answer their own questions. Unknown flags, an unknown base, or `--reboot` together with `--no-reboot` stop the run before anything is changed.
+Flags and feature numbers can appear in any order. Give each number as a separate argument. Both bulk scripts reject unknown numbers, duplicate numbers (including `1` and `01`), missing scripts, unknown flags and conflicting reboot flags. The bulk installer also rejects repeated firmware or base options, unknown presets and incompatible features.
 
-Without `--base=` and with no input, 06 keeps its installed settings (the first time: the common ones), as with just Enter. Without a reboot flag and with no input, the NAC does not reboot. With `--reboot` the NAC may close the connection before SSH gets the exit code (`ssh` then gives 255): to be sure of the result use `--no-reboot`, check it, and reboot afterwards. `--firmware=` works with a single installer too, for example `sh 02_Wireless_AA_CarPlay/install.sh --firmware=44.07.33.32 --no-reboot`.
+The firmware flag also works with a single installer, for example `sh 02_Wireless_AA_CarPlay/install.sh --firmware=44.07.33.32 --no-reboot`.
+
+With no feature numbers the interactive dialog still asks for the selection. With numbers but no firmware flag, the installer still asks for firmware confirmation. A missing answer to that question is an error. Answering `n` or pressing Enter cancels the installation.
+
+In a numbered run with `--firmware`, omitting `--base` has the same effect as pressing Enter for 06. It keeps existing settings or uses the common settings on first installation. An explicit preset replaces the existing settings. With `--reboot` the NAC can close SSH before it returns the exit status. If the result matters, verify it before rebooting.
 
 ## Uninstallation
 

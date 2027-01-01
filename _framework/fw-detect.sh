@@ -186,6 +186,10 @@ FW_FLAG=""
 for fw_arg in "$@"; do
     case "$fw_arg" in
         --firmware=*)
+            if [ -n "$FW_FLAG" ]; then
+                fw_say "ERROR: give --firmware only once" >&2
+                exit 1
+            fi
             FW_FLAG=${fw_arg#*=}
             fw_versions=$(fw_known | sed -n 's/^version \([^ ]*\) .*$/\1/p' | tr '\n' ' ')
             fw_valid=0

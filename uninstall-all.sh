@@ -126,10 +126,17 @@ for arg in "$@"; do
             [ "$REBOOT" != yes ] || die "--reboot and --no-reboot cannot be used together"
             REBOOT=no ;;
         -*) die "unknown flag: $arg. Flags: --reboot --no-reboot" ;;
-        *) NUMS="$NUMS $arg" ;;
+        *)
+            case "$arg" in
+                [0-9]) n=0$arg ;;
+                [0-9][0-9]) n=$arg ;;
+                *) die "invalid feature number '$arg'" ;;
+            esac
+            has "$n" "$NUMS" && die "duplicate feature $n"
+            NUMS="$NUMS $n" ;;
     esac
 done
-set -f; set -- $NUMS; set +f
+set -- $NUMS    # only validated two-digit numbers
 
 if [ $# -eq 0 ]; then
     if [ -z "$ALL" ]; then
@@ -149,15 +156,14 @@ if [ $# -eq 0 ]; then
     if [ "$FLAGS" = 1 ] && [ "$ENDED" = 1 ]; then die "no answer - nothing removed"; fi
     case "$ANSWER" in [yY]*) ;; *) say "nothing removed"; exit 0 ;; esac
     set -- $SEL
-else
-    # numbers on the command line: no questions. "1" means "01"
-    args=""
-    for n in "$@"; do
-        case "$n" in [0-9]) n=0$n ;; esac
-        args="$args $n"
-    done
-    set -f; set -- $args; set +f
 fi
+
+# A known feature can still need cleanup even if it is absent from $ALL.
+# Check all uninstallers before the first removal, including dialog selections.
+for n in "$@"; do
+    d=$(folder_of "$n")
+    [ -n "$d" ] && [ -f "${d}uninstall.sh" ] || die "feature $n has no uninstall.sh in this copy"
+done
 
 rc=0; DONE=""; FAILED=""; CHECKS=""
 for n in "$@"; do
